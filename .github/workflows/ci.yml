@@ -27,17 +27,12 @@ jobs:
       - run: npm run local:env
       - run: docker compose up -d --wait
       - run: npm run db:generate
-      - run: npm run db:migrate
-      - run: npm run db:seed
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
-      - run: npm test
       - run: npm audit --audit-level=high
       - run: npx playwright install --with-deps chromium webkit
-      - run: npm run test:e2e
-      - run: npm run test:e2e
-        env:
-          TAPORA_E2E_WEBKIT: '1'
+      - name: Verify PostgreSQL 17 migrations, TLS, runtime grants and browser flows
+        run: npm run test:postgres
       - if: always()
         run: docker compose down

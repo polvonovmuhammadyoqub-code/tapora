@@ -4,7 +4,7 @@ TAPORA stores receipt, claim, refund, stock, consent and audit records in the pr
 
 ## Before deploying
 
-Use a PostgreSQL client matching the deployed server major version. Keep the libpq profiles for `tapora_backup` and `tapora_restore` with approved credentials, separate databases and TLS hostname verification. Run the commands on a trusted runner. Store dumps encrypted, restrict access, track their creation and delete expired copies under the approved retention policy.
+Use PostgreSQL 17 client tools for the current target. For a PostgreSQL 16 source, make a logical export and test the restore into an isolated PostgreSQL 17 database. PostgreSQL data volumes cannot be mounted across these major versions. Keep the libpq profiles for `tapora_backup` and `tapora_restore` with approved credentials, separate databases and TLS hostname verification. Run the commands on a trusted runner. Store dumps encrypted, restrict access, track their creation and delete expired copies under the approved retention policy.
 
 ```sh
 umask 077

@@ -8,9 +8,9 @@ services:
       POSTGRES_USER: tapora
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run npm run local:env first}
     ports:
-      - '127.0.0.1:54329:5432'
+      - '127.0.0.1:${TAPORA_DB_PORT:-54329}:5432'
     volumes:
-      - tapora-data:/var/lib/postgresql/data
+      - tapora-pg17-data:/var/lib/postgresql/data
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -U tapora -d tapora -h localhost']
       interval: 2s
@@ -24,7 +24,7 @@ services:
     environment:
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: 9999
-      API_EXTERNAL_URL: http://localhost:54321/auth/v1
+      API_EXTERNAL_URL: http://localhost:${TAPORA_AUTH_PORT:-54321}/auth/v1
       GOTRUE_SITE_URL: http://localhost:3000
       GOTRUE_DB_DRIVER: postgres
       GOTRUE_DB_DATABASE_URL: postgresql://tapora:${POSTGRES_PASSWORD}@postgres:5432/tapora?search_path=auth
@@ -49,11 +49,11 @@ services:
       auth:
         condition: service_healthy
     ports:
-      - '127.0.0.1:54321:80'
+      - '127.0.0.1:${TAPORA_AUTH_PORT:-54321}:80'
     healthcheck:
       test: [CMD, wget, -Y, off, --spider, -q, 'http://127.0.0.1/auth/v1/health']
       interval: 2s
       timeout: 3s
       retries: 20
 volumes:
-  tapora-data:
+  tapora-pg17-data:
