@@ -23,7 +23,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "npm run build -w @tapora/shared && node --env-file-if-exists=.env --import tsx server/prisma/seed.ts",
-    "test:e2e": "node --env-file-if-exists=.env scripts/browser-e2e.mjs"
+    "test:e2e": "node --env-file-if-exists=.env scripts/browser-e2e.mjs",
+    "test:postgres": "node --env-file-if-exists=.env scripts/verify-postgres.mjs"
   },
   "overrides": {
     "ws": "8.23.1",

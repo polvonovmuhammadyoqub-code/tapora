@@ -8,7 +8,7 @@ import {
   type ReceiptDetail, type StaffReceipt, type TerminalInfo,
 } from '@tapora/shared';
 import { io, type Socket } from 'socket.io-client';
-import { createApp } from '../src/app.js';
+import { localApp } from './local-app.js';
 import { readConfig } from '../src/config.js';
 import { digest } from '../src/security.js';
 
@@ -19,7 +19,7 @@ const local = ['localhost', '127.0.0.1', '[::1]'];
 assert.ok(demoPassword && terminalKey && local.includes(new URL(config.DATABASE_URL).hostname) &&
   local.includes(new URL(config.SUPABASE_URL).hostname), 'Use the migrated and seeded local Compose stack for tests.');
 
-const { server, db, io: socketServer } = createApp({ ...config, NODE_ENV: 'test' });
+const { server, db, close } = localApp(config);
 let origin: string;
 const people = ['customer', 'customer2', 'cashier', 'owner', 'manager', 'admin'] as const;
 type Account = (typeof people)[number];
@@ -47,10 +47,7 @@ before(async () => {
   origin = `http://127.0.0.1:${address.port}`;
 });
 
-after(async () => {
-  await socketServer.close();
-  await db.$disconnect();
-});
+after(close);
 
 function tokenFor(account: Account) {
   const token = tokens.get(account);

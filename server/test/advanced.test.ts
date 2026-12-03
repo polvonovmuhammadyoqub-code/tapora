@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
 import { createClient } from '@supabase/supabase-js';
-import { createApp } from '../src/app.js';
+import { localApp } from './local-app.js';
 import { readConfig } from '../src/config.js';
 import { digest } from '../src/security.js';
 import { dispatchTelegram, reconcileTelegram } from '../src/advanced/telegram.js';
@@ -15,7 +15,7 @@ const password = process.env.LOCAL_DEMO_PASSWORD;
 const provisioningKey = process.env.LOCAL_AUTH_ADMIN_KEY;
 assert.ok(password && provisioningKey && local.includes(new URL(config.DATABASE_URL).hostname) &&
   local.includes(new URL(config.SUPABASE_URL).hostname), 'Use the migrated and seeded local stack.');
-const { server, db, io } = createApp({ ...config, NODE_ENV: 'test' });
+const { server, db, runtimeDb, close } = localApp(config);
 const people = ['customer', 'customer2', 'cashier', 'owner', 'manager', 'admin'] as const;
 type Person = (typeof people)[number];
 const identities = new Map<Person, { id: string; token: string }>();
@@ -74,10 +74,7 @@ before(async () => {
   origin = `http://127.0.0.1:${address.port}/api/v1`;
 });
 
-after(async () => {
-  await io.close();
-  await db.$disconnect();
-});
+after(close);
 
 function identity(person: Person) {
   const match = identities.get(person);
@@ -409,7 +406,7 @@ test('Telegram queue requires tenant owner opt-in and a delivery is claimed once
     return 'SENT' as const;
   };
   const bindings = { [merchantId]: '-10012345' };
-  const sent = await Promise.all([dispatchTelegram(db, bindings, transport), dispatchTelegram(db, bindings, transport)]);
+  const sent = await Promise.all([dispatchTelegram(runtimeDb, bindings, transport), dispatchTelegram(runtimeDb, bindings, transport)]);
   assert.equal(calls, 1);
   assert.ok(sent.includes('SENT') && sent.includes(null));
   const listed = await listing<{ id: string; state: string; summary?: string }>(await call(`${path}/deliveries`, owner));
@@ -419,9 +416,9 @@ test('Telegram queue requires tenant owner opt-in and a delivery is claimed once
   await db.telegramDelivery.update({
     where: { id: interrupted.id }, data: { state: 'SENDING', attemptedAt: new Date(Date.now() - 11 * 60_000) },
   });
-  assert.ok(await reconcileTelegram(db) > 0);
+  assert.ok(await reconcileTelegram(runtimeDb) > 0);
   assert.equal((await db.telegramDelivery.findUniqueOrThrow({ where: { id: interrupted.id } })).state, 'UNKNOWN');
-  assert.equal(await dispatchTelegram(db, bindings, transport), null);
+  assert.equal(await dispatchTelegram(runtimeDb, bindings, transport), null);
   const pending = await mutation(await call(`${path}/deliveries`, owner, 'POST', { ...config, date: '2026-06-09' }));
   await mutation(await call(`${path}/settings`, owner, 'PUT', { enabled: false }), 200);
   assert.equal((await db.telegramDelivery.findUniqueOrThrow({ where: { id: pending.id } })).state, 'CANCELLED');

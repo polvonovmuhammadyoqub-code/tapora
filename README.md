@@ -4,7 +4,7 @@ TAPORA is a working foundation for a digital receipt pilot in Uzbekistan. A simu
 
 ## Run locally
 
-Use Node.js 24.22.3 (`.nvmrc`), npm and Docker with Compose v2. The Docker stack runs PostgreSQL and Supabase Auth (GoTrue) locally. A hosted account is unnecessary for local work.
+Use Node.js 24.22.3 (`.nvmrc`), npm and Docker with Compose v2. The Docker stack runs PostgreSQL 17.12 and Supabase Auth (GoTrue) locally. A hosted account is unnecessary for local work.
 
 ```sh
 npm ci
@@ -31,6 +31,8 @@ To try the handoff on one computer, record a sale in the cashier workspace, sele
 
 For live edits, start the backend with `npm run dev` and a frontend with `npm run dev -w @tapora/customer` (or another workspace name). Vite's dev ports are 5173–5177 for customer, cashier, merchant, admin and agent. Keep the built app available on the configured `APP_ORIGIN` to open handoff links. To stop the local database and Auth containers while keeping their data, run `docker compose down`.
 
+The PostgreSQL 17 stack uses the separate `tapora-pg17-data` volume. For data from a PostgreSQL 16 volume, export it using the old server and restore the logical backup into PostgreSQL 17. Keep the old volume until the restore checks pass. [Backup and restore](docs/backup-restore.md)
+
 ## Verify
 
 ```sh
@@ -43,7 +45,7 @@ npm run test:e2e
 TAPORA_E2E_WEBKIT=1 npm run test:e2e
 ```
 
-The integration tests run against the migrated and seeded local Compose stack with real PostgreSQL transactions and Supabase password sign-in. They create synthetic receipts. GitHub Actions runs the same checks on a fresh stack.
+The integration tests run against the migrated and seeded local Compose stack with real PostgreSQL transactions and Supabase password sign-in. They create synthetic receipts. GitHub Actions uses `npm run test:postgres` on a fresh PostgreSQL 17.12 stack. It applies the Prisma migrations using verified TLS, checks for drift, then runs the automated and Chromium/WebKit suites with a restricted runtime database login. The command is for the synthetic Compose stack and creates a temporary database, restricted roles and test CA. For a local machine with Chromium only, use `TAPORA_CHROMIUM_PATH=/usr/bin/chromium npm run test:postgres -- --chromium-only` after building. Install both Playwright browsers to run the full suite locally.
 
 ## Phase 2 backend
 

@@ -14,7 +14,7 @@ Phase 3 adds backend hardening and verification. The release preserves synthetic
 
 ## Automated coverage
 
-The suite exercises the Phase 1 and Phase 2 API routes, health routes and private Socket.IO refresh against PostgreSQL 16 and local Supabase Auth. Telegram uses a synthetic transport. Grouped tests cover these route families:
+The suite exercises the Phase 1 and Phase 2 API routes, health routes and private Socket.IO refresh against PostgreSQL 17.12 and local Supabase Auth. Telegram uses a synthetic transport. Grouped tests cover these route families:
 
 | Route family | Verified operations |
 | --- | --- |
@@ -39,9 +39,11 @@ npm run test:e2e
 TAPORA_E2E_WEBKIT=1 npm run test:e2e
 ```
 
-The browser check uses mobile profiles and the built Phase 1 UI. It covers checkout, QR and NFC pairing, wallet, PDF retrieval, merchant analytics from a browser session, and replay from the persisted agent queue after a lost acknowledgement. Playwright's Linux browser dependencies must be installed. CI installs them explicitly.
+The browser check uses mobile profiles and the current built UI. It covers checkout, QR and NFC pairing, wallet, PDF retrieval, merchant analytics from a browser session, and replay from the persisted agent queue after a lost acknowledgement. Playwright's Linux browser dependencies must be installed. CI installs them explicitly.
 
-An isolated PostgreSQL 16 logical restore recovered three migrations and 129 synthetic receipts, found zero mismatched receipt line totals, and ran the Chromium checkout flow under the restricted runtime role. Production recovery objectives and provider Auth recovery still need validation. [Backup runbook](backup-restore.md)
+The Phase 3 PostgreSQL 16 logical restore recovered three migrations and 129 synthetic receipts, found zero mismatched receipt line totals, and ran the Chromium checkout flow under the restricted runtime role. Production recovery objectives and provider Auth recovery still need validation. [Backup runbook](backup-restore.md)
+
+The current CI command, `npm run test:postgres`, checks Prisma migration status and drift on PostgreSQL 17.12, tests TLS hostname and CA validation, and runs application tests with the same restricted grants documented for Render. The hosted project's connection and identity checks are separate release steps. [Cloud migration runbook](deploy-render.md)
 
 ## Before handling real transactions
 

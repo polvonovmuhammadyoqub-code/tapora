@@ -2,21 +2,46 @@
 
 The Blueprint defines one Node web service with manual deployment, a database readiness check, and a graceful shutdown window. It uses the free web plan and declares no managed database or paid service. Use that configuration for synthetic staging. A live pilot needs an approved, continuously available host, an external PostgreSQL database, and a Supabase Auth project in an approved region. Keep one application process until rate limiting and Socket.IO distribution are shared between instances. [Render free-plan behavior](https://render.com/docs/free)
 
-## Prepare the release
+## Prepare Supabase PostgreSQL 17
 
-1. Select the exact reviewed Git commit and wait for its CI. Run the [backup and restore procedure](backup-restore.md). Confirm that the application and database providers support verified TLS and the approved data location.
-2. In the target PostgreSQL database, use a dedicated migration login that owns the private `tapora` schema. Create a separate login named `tapora_runtime` without schema ownership, elevated role memberships, `CREATEDB`, `CREATEROLE` or `BYPASSRLS`. Use the provider's secure credential workflow. Give the runtime login permission to connect to this database. Require PostgreSQL 16 to match CI and the restore drill.
-3. Set the Supabase site URL to the exact HTTPS app origin. Allow only the needed callback URLs if the frontend uses redirects. Manage account provisioning and staff assignment through approved operations. Use a project publishable key. If Auth and TAPORA use the same PostgreSQL service, keep `tapora` outside the Supabase Data API exposed schemas.
-4. From a trusted release runner, use a secret manager to inject the one-time `DATABASE_URL` pointing to the migration login with `schema=tapora&sslmode=verify-full`. Use a direct or session-capable connection. Run these commands from the reviewed checkout. Remove the migration credential from the runner environment after use.
+The Tapora project is `jqbrttxqchesgomfhtwp` in Frankfurt. Confirm the project reference in the Dashboard before making any changes. The PostgreSQL 17.12 CI job applies the three Prisma migrations to a fresh database and verifies runtime permissions over TLS. The hosted rollout still requires the approved migration and runtime credentials for this project. [Tapora project](https://supabase.com/dashboard/project/jqbrttxqchesgomfhtwp)
+
+1. Select the reviewed commit and wait for CI. If importing existing TAPORA data, take a backup and rehearse a logical restore with PostgreSQL 17 client tools before cutover. Preserve the Supabase Auth UUIDs referenced by the restored data and reconcile counts before opening access. [Backup and restore](backup-restore.md)
+2. From the Tapora **Connect** panel, copy the direct connection for a release runner with IPv6, or the **Session pooler** connection on port `5432` for an IPv4-only runner or Render. Use the exact host shown. With the session pooler, the username is the database role followed by `.jqbrttxqchesgomfhtwp`. Avoid the transaction pooler on `6543` for this release procedure and the persistent TAPORA process. This setup needs no paid IPv4 add-on. [Supabase connections](https://supabase.com/docs/guides/database/connecting-to-postgres)
+3. Download the server root certificate from **Database → Settings → SSL Configuration**. Use that CA for the selected endpoint and verify the hostname. Coordinate enabling **Enforce SSL** with the project owner. It can disconnect existing plaintext clients. [Supabase SSL enforcement](https://supabase.com/docs/guides/platform/ssl-enforcement)
+4. On the new Tapora database, have the project database administrator create two dedicated login roles. Skip role creation for an existing role after verifying its ownership and grants. Use the administrator’s verified TLS connection to `postgres`. For a fresh schema, grant the migration role permission to create it.
+
+```sql
+CREATE ROLE tapora_migration LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE tapora_runtime LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+GRANT CONNECT, CREATE ON DATABASE postgres TO tapora_migration;
+GRANT CONNECT ON DATABASE postgres TO tapora_runtime;
+```
+
+Set each password with `psql`’s interactive `\password tapora_migration` and `\password tapora_runtime` commands or the project’s approved secret workflow. Store both securely. The runtime login must remain separate from the migration owner. Keep the `tapora` schema out of the Supabase Data API exposed schemas. Configure Auth's site URL to the exact Render HTTPS origin. Allow only the callbacks the app uses. Use a modern project publishable key and provision approved test identities through Supabase Auth.
+
+### Apply and verify the migrations
+
+Inject `MIGRATION_DATABASE_URL` into a trusted release runner using the migration login. Prisma CLI and the Node runtime have different TLS query parameters. Percent-encode URI passwords and certificate paths as needed.
+
+| Client | Required options |
+| --- | --- |
+| Prisma migration engine | `schema=tapora&sslmode=require&sslaccept=strict&sslcert=<absolute-path-to-downloaded-CA>` |
+| Node runtime | `schema=tapora&sslmode=verify-full&sslrootcert=<absolute-path-to-downloaded-CA>` |
+| `psql`, `pg_dump`, and `pg_restore` profiles | `sslmode=verify-full` and `sslrootcert` with the downloaded CA. Use the protected password file or secret manager |
+
+For the Prisma URL, `sslaccept=strict` enforces certificate validation and `sslcert` supplies the server CA. The Node adapter uses `sslrootcert` and verifies the service hostname with `verify-full`. Keep the migration URL and password off Render and out of shell history, command arguments and logs. [Prisma PostgreSQL connection settings](https://www.prisma.io/docs/orm/overview/databases/postgresql#ssl)
 
 ```sh
 npm ci
 npm run db:migrate
+npm exec -- prisma migrate status
+npm exec -- prisma migrate diff --from-config-datasource --to-schema server/prisma/schema.prisma --exit-code
 psql 'service=tapora_migration' -v runtime_role=tapora_runtime -f infra/postgres/runtime-grants.sql
-psql 'service=tapora_runtime' -c 'SELECT version FROM tapora."PilotReadiness";'
+psql 'service=tapora_runtime' -c '\conninfo' -c 'SELECT current_user, version FROM tapora."PilotReadiness";'
 ```
 
-The `psql` service profiles are libpq entries for the same database, with the matching usernames and `sslmode=verify-full`. Store passwords using the release runner's secret mechanism or a protected `PGPASSFILE`. Configure CA trust with a provider-approved certificate. Node can use `NODE_EXTRA_CA_CERTS` pointing to a secret file if the provider CA isn't in its trust store. Avoid putting passwords into command arguments or logs. The explicit grants allow the application to write operational records and append audit events. The runtime cannot migrate the schema or update audit events, platform admin flags, or terminal credentials. Rerun and review the grant script with every schema change.
+Verify that migration status is up to date and drift reports no differences. The last command should show TLS and `tapora_runtime` as the database role. The runtime can write operational records and append audit events. Its grants exclude schema creation, audit updates, platform admin changes and terminal credential changes. After initial setup the project administrator can revoke the temporary database-level `CREATE` grant from `tapora_migration`. The migration role keeps ownership of `tapora` for subsequent releases. Rerun the grants after schema changes. Provision a synthetic merchant, branch, terminal and staff memberships through the approved operator workflow. `npm run db:seed` is for the local stack only.
 
 ## Create or update the web service
 
@@ -31,13 +56,15 @@ If you already have an approved Render service, point it at the reviewed branch 
 | Node version | `.nvmrc` |
 | `NODE_ENV` | `production` |
 | `APP_ORIGIN` | Canonical HTTPS origin, with no path or query |
-| `DATABASE_URL` | Runtime login URI containing `schema=tapora&sslmode=verify-full` |
+| `DATABASE_URL` | Runtime login URI containing `schema=tapora&sslmode=verify-full&sslrootcert=/etc/secrets/supabase-ca.crt` |
 | `SUPABASE_URL` | Supabase project HTTPS origin |
 | `SUPABASE_PUBLISHABLE_KEY` | Project's publishable key |
 | `TRUST_PROXY_HOPS` | `1` for direct Render ingress. Verify separately before adding another proxy |
 | `PORT` | Render supplies it. TAPORA listens on `0.0.0.0` |
 
-Leave `AUTH_JWT_SECRET`, every `LOCAL_*` variable, and any Supabase admin or service-role key out of the web service. For Telegram, configure the approved bot token and chat bindings only where needed. See [Telegram operations](phase2-operations.md#telegram). The Blueprint does not schedule a worker.
+In the Render service’s **Environment → Secret Files**, add the downloaded database CA as `supabase-ca.crt`. Supply the runtime URL in the service's protected environment. [Render environment configuration](https://render.com/docs/configure-environment-variables)
+
+Leave `MIGRATION_DATABASE_URL`, `AUTH_JWT_SECRET`, every `LOCAL_*` variable, and any Supabase admin or service-role key out of the web service. For Telegram, configure the approved bot token and chat bindings only where needed. See [Telegram operations](phase2-operations.md#telegram). The Blueprint does not schedule a worker.
 
 After the migration and grants are in place, manually deploy the release commit. The web start command never performs migrations. Readiness responds `200` only after the database accepts a query and exposes the required migration marker and receipt read privilege. `/livez` confirms process liveness even during a database outage. Neither check makes external Auth calls. Verify Auth separately with a named test account and a real sign-in. [Render health checks](https://render.com/docs/health-checks)
 

@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { readConfig } from '../src/config.js';
+import { createDatabase } from '../src/db.js';
 
 const env = {
   NODE_ENV: 'production',
@@ -50,3 +51,52 @@ test('liveness survives DB loss and readiness requires the migrated schema', asy
     }
   }
 });
+
+const runtimeUrl = process.env.TAPORA_TEST_RUNTIME_DATABASE_URL;
+if (runtimeUrl) {
+  test('PostgreSQL 17 runtime uses TLS and least-privilege grants', async () => {
+    const url = new URL(runtimeUrl);
+    assert.equal(url.hostname, 'localhost');
+    const db = createDatabase(runtimeUrl);
+    try {
+      const [result] = await db.$queryRaw<Array<{
+        postgresql17: boolean; tls: boolean; schemaOwner: boolean;
+        publicRoleAccess: boolean; canReadReceipts: boolean; canClaim: boolean;
+        canUpdateAudit: boolean; canChangeAdmin: boolean; canCreate: boolean;
+      }>>`
+        SELECT current_setting('server_version_num')::int / 10000 = 17 AS "postgresql17",
+               ssl AS tls,
+               pg_has_role(current_user, (SELECT nspowner FROM pg_namespace WHERE nspname = 'tapora'), 'USAGE') AS "schemaOwner",
+               (has_schema_privilege('anon', 'tapora', 'USAGE') OR has_schema_privilege('authenticated', 'tapora', 'USAGE')) AS "publicRoleAccess",
+               has_table_privilege(current_user, 'tapora."Receipt"', 'SELECT') AS "canReadReceipts",
+               has_column_privilege(current_user, 'tapora."Receipt"', 'claimedById', 'UPDATE') AS "canClaim",
+               has_table_privilege(current_user, 'tapora."AuditLog"', 'UPDATE') AS "canUpdateAudit",
+               has_column_privilege(current_user, 'tapora."User"', 'isAdmin', 'UPDATE') AS "canChangeAdmin",
+               has_schema_privilege(current_user, 'tapora', 'CREATE') AS "canCreate"
+        FROM pg_stat_ssl WHERE pid = pg_backend_pid()
+      `;
+      assert.deepEqual(result, {
+        postgresql17: true, tls: true, schemaOwner: false,
+        publicRoleAccess: false, canReadReceipts: true, canClaim: true,
+        canUpdateAudit: false, canChangeAdmin: false, canCreate: false,
+      });
+    } finally {
+      await db.$disconnect();
+    }
+    // The fixture CA signs only localhost. Both the CA and hostname must match.
+    for (const reason of ['hostname', 'ca']) {
+      const wrong = new URL(url);
+      if (reason === 'hostname') wrong.hostname = '127.0.0.1';
+      else wrong.searchParams.delete('sslrootcert');
+      const rejected = createDatabase(wrong.href);
+      try {
+        await assert.rejects(() => rejected.$queryRaw`SELECT 1`, (error: unknown) => {
+          if (!(error instanceof Error)) return false;
+          return /certificate|hostname|altname|self.signed/i.test(error.message);
+        });
+      } finally {
+        await rejected.$disconnect();
+      }
+    }
+  });
+}
