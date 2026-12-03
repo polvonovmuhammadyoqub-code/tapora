@@ -56,33 +56,64 @@ export function createReceiptService(db: PrismaClient, appOrigin: string, onClai
       where: {
         id: input.terminalId,
         active: true,
-        ...(actor.type === 'TERMINAL'
-          ? {}
-          : { store: { merchant: { memberships: { some: { userId: actor.id, role: { in: writers } } } } } }),
+        store: { active: true },
       },
-      select: { id: true, merchantId: true },
+      select: { id: true, merchantId: true, storeId: true },
     });
     if (!terminal) notFound();
+    if (actor.type === 'USER') {
+      const staff = await db.staffMembership.findUnique({
+        where: { userId_merchantId: { userId: actor.id, merchantId: terminal.merchantId } },
+      });
+      if (!staff || !writers.includes(staff.role) || (staff.storeId && staff.storeId !== terminal.storeId)) notFound();
+    }
 
+    const paymentMethod = input.paymentMethod ?? 'UNKNOWN';
+    const productIds = [...new Set(input.items.flatMap((item) => item.productId ? [item.productId] : []))];
+    const extended = paymentMethod !== 'UNKNOWN' || productIds.length > 0;
     const requestHash = digest(JSON.stringify([
-      'v1', terminal.id, input.externalSaleId, occurredAt.toISOString(), input.currency, input.totalTiyin,
-      input.items.map((item) => [item.name, item.quantity, item.unitPriceTiyin]),
+      extended ? 'v2' : 'v1', terminal.id, input.externalSaleId, occurredAt.toISOString(), input.currency, input.totalTiyin,
+      extended
+        ? input.items.map((item) => [item.name, item.quantity, item.unitPriceTiyin, item.productId ?? null])
+        : input.items.map((item) => [item.name, item.quantity, item.unitPriceTiyin]),
+      ...(extended ? [paymentMethod] : []),
     ]));
     const identity = { terminalId: terminal.id, externalSaleId: input.externalSaleId, idempotencyKey };
+    const retryWhere = { terminalId_idempotencyKey: { terminalId: terminal.id, idempotencyKey } };
+    function acknowledge(stored: { id: string; requestHash: string } | null) {
+      if (!stored || stored.requestHash !== requestHash) {
+        throw new ApiError(409, 'INGEST_CONFLICT', 'That terminal already used the sale ID or idempotency key.');
+      }
+      return { receiptId: stored.id, created: false, isFiscal: false as const };
+    }
     try {
-      const receipt = await db.$transaction(async (tx) => {
+      return await db.$transaction(async (tx) => {
+        const stored = await tx.receipt.findUnique({ where: retryWhere, select: { id: true, requestHash: true } });
+        if (stored) return acknowledge(stored);
+        const products = productIds.length > 0 ? await tx.product.findMany({
+          where: { id: { in: productIds }, merchantId: terminal.merchantId },
+          select: { id: true, comparableId: true, sharePrices: true },
+        }) : [];
+        if (products.length !== productIds.length) notFound();
+        const verified = new Map(products.map((product) => [
+          product.id, product.sharePrices ? product.comparableId : null,
+        ]));
         const created = await tx.receipt.create({
           data: {
             ...identity,
             requestHash,
             occurredAt,
             merchantId: terminal.merchantId,
+            paymentMethod,
+            cashierId: actor.type === 'USER' ? actor.id : null,
             totalTiyin: BigInt(input.totalTiyin),
             items: {
               create: input.items.map((item, position) => ({
                 name: item.name,
                 quantity: item.quantity,
                 position,
+                productId: item.productId,
+                comparableId: item.productId ? verified.get(item.productId) : undefined,
                 unitPriceTiyin: BigInt(item.unitPriceTiyin),
                 lineTotalTiyin: BigInt(item.unitPriceTiyin * item.quantity),
               })),
@@ -91,19 +122,13 @@ export function createReceiptService(db: PrismaClient, appOrigin: string, onClai
           select: { id: true },
         });
         await tx.auditLog.create({ data: audit(terminal.merchantId, actor, 'RECEIPT_INGESTED', created.id) });
-        return created;
+        return { receiptId: created.id, created: true, isFiscal: false as const };
       });
-      return { receiptId: receipt.id, created: true, isFiscal: false as const };
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
-      const stored = await db.receipt.findUnique({
-        where: { terminalId_idempotencyKey: { terminalId: terminal.id, idempotencyKey } },
-        select: { id: true, requestHash: true },
-      });
-      if (!stored || stored.requestHash !== requestHash) {
-        throw new ApiError(409, 'INGEST_CONFLICT', 'That terminal already used the sale ID or idempotency key.');
-      }
-      return { receiptId: stored.id, created: false, isFiscal: false as const };
+      return acknowledge(await db.receipt.findUnique({
+        where: retryWhere, select: { id: true, requestHash: true },
+      }));
     }
   }
 
@@ -113,10 +138,13 @@ export function createReceiptService(db: PrismaClient, appOrigin: string, onClai
     url.hash = `t=${token}`;
     const expiresAt = await db.$transaction(async (tx) => {
       const receipt = await lockReceipt(tx, receiptId, Prisma.sql`
-        EXISTS (SELECT 1 FROM "tapora"."StaffMembership" m
-                WHERE m."merchantId" = r."merchantId" AND m."userId" = ${actor.id}::uuid)
-        AND EXISTS (SELECT 1 FROM "tapora"."Terminal" t
-                    WHERE t.id = r."terminalId" AND t.active)
+        EXISTS (
+          SELECT 1 FROM "tapora"."StaffMembership" m
+          JOIN "tapora"."Terminal" t ON t.id = r."terminalId"
+          JOIN "tapora"."Store" s ON s.id = t."storeId"
+          WHERE m."merchantId" = r."merchantId" AND m."userId" = ${actor.id}::uuid
+            AND t.active AND s.active AND (m."storeId" IS NULL OR m."storeId" = s.id)
+        )
       `);
       if (!receipt) notFound();
       if (receipt.claimedById) throw new ApiError(409, 'ALREADY_CLAIMED', 'This receipt was already claimed.');

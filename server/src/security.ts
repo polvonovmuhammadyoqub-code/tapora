@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import type { PrismaClient, StaffRole } from './generated/prisma/client.js';
+import type { Prisma, PrismaClient, StaffRole } from './generated/prisma/client.js';
 import type { Config } from './config.js';
 
 export class ApiError extends Error {
@@ -42,7 +42,7 @@ export function createAuth(config: Config, db: PrismaClient) {
     if (!token) throw new ApiError(401, 'UNAUTHENTICATED', 'A bearer credential is required.');
     if (allowTerminal && /^tpr_[A-Za-z0-9_-]{43}$/.test(token)) {
       const terminal = await db.terminal.findUnique({
-        where: { credentialHash: digest(token), active: true },
+        where: { credentialHash: digest(token), active: true, store: { active: true } },
         select: { id: true },
       });
       if (!terminal) throw new ApiError(401, 'UNAUTHENTICATED', 'Use an active terminal credential.');
@@ -54,7 +54,7 @@ export function createAuth(config: Config, db: PrismaClient) {
   return { authenticate, verifyHuman };
 }
 
-export async function requireRole(db: PrismaClient, userId: string, merchantId: string, roles: StaffRole[]) {
+export async function requireRole(db: Prisma.TransactionClient, userId: string, merchantId: string, roles: StaffRole[]) {
   const membership = await db.staffMembership.findUnique({
     where: { userId_merchantId: { userId, merchantId } },
     select: { role: true },

@@ -13,6 +13,7 @@
     "start": "node --env-file-if-exists=.env server/dist/index.js",
     "dev": "npm run build -w @tapora/shared && node --env-file-if-exists=.env --watch --import tsx server/src/index.ts",
     "local:env": "node scripts/local-env.mjs",
+    "telegram:send": "node --env-file-if-exists=.env server/dist/telegram-worker.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "npm run build -w @tapora/shared && node --env-file-if-exists=.env --import tsx server/prisma/seed.ts"

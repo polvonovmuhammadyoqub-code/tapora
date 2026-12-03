@@ -42,6 +42,10 @@ npm test
 
 The integration tests run against the migrated and seeded local Compose stack with real PostgreSQL transactions and Supabase password sign-in. They create synthetic receipts. GitHub Actions runs the same checks on a fresh stack.
 
+## Phase 2 backend
+
+[API contracts for Antigravity](docs/api-phase2.md) cover business reporting, catalog and inventory, refunds, and customer intelligence routes. [Phase 2 operations](docs/phase2-operations.md) describes optional Telegram configuration and the assistant privacy boundary.
+
 ## Repository and deployment
 
 - `apps/` contains the five Vite/React workspaces. Express serves their builds on one origin.

@@ -16,12 +16,15 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.1.0",
     "helmet": "^8.1.0",
+    "pdfkit": "0.21.0",
     "qrcode": "^1.5.4",
     "socket.io": "^4.8.1",
+    "write-excel-file": "4.1.1",
     "zod": "^4.1.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.3",
+    "@types/pdfkit": "0.17.7",
     "@types/qrcode": "^1.5.5",
     "socket.io-client": "^4.8.1"
   }

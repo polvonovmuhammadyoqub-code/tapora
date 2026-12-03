@@ -1,5 +1,7 @@
 # TAPORA API v1
 
+The [Phase 2 API contract](api-phase2.md) covers business analytics, customer intelligence and receipt ingestion additions.
+
 All application endpoints use the `/api/v1` prefix. JSON writes send `Content-Type: application/json` and a bearer credential. Supabase Auth issues human access tokens, which TAPORA verifies with Supabase on each authenticated request. Agents use a separate credential bound to one terminal. API responses use `Cache-Control: no-store`.
 
 | Method and path | Access | Result |

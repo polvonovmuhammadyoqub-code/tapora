@@ -1,3 +1,9 @@
+import { businessRoutes } from './advanced/business.js';
+import { customerReceiptRoutes } from './advanced/customer-receipts.js';
+import { customerToolsRoutes } from './advanced/customer-tools.js';
+import { customerInsightsRoutes } from './advanced/customer-insights.js';
+import { priceRoutes, verificationRoutes } from './advanced/prices.js';
+import { Prisma } from './generated/prisma/client.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -112,6 +118,17 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   const claimLimit = limiter(12, 60_000, true);
   const ingestLimit = limiter(90, 60_000, true);
   const issueLimit = limiter(45, 60_000, true);
+  const advancedLimit = limiter(60, 60_000, true);
+  const exportLimit = limiter(12, 60_000, true);
+
+  api.use('/business/:merchantId', human, businessRoutes(db, advancedLimit, exportLimit));
+  const customer = express.Router();
+  customer.use(customerReceiptRoutes(db, receipts.ownedDetail, advancedLimit, exportLimit));
+  customer.use(customerToolsRoutes(db, receipts.ownedDetail, advancedLimit));
+  customer.use(customerInsightsRoutes(db, advancedLimit));
+  customer.use(priceRoutes(db));
+  api.use('/customer', human, customer);
+  api.use('/admin/advanced', human, verificationRoutes(db, advancedLimit));
 
   api.get('/config', (_req, res) => {
     res.json({ supabaseUrl: config.SUPABASE_URL, supabasePublishableKey: config.SUPABASE_PUBLISHABLE_KEY });
@@ -137,12 +154,16 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
 
   api.get('/terminals', authenticate(true), async (_req, res) => {
     const actor = res.locals.actor as Actor;
+    const staff = actor.type === 'USER' ? await db.staffMembership.findMany({
+      where: { userId: actor.id }, select: { merchantId: true, storeId: true },
+    }) : [];
     const terminals = await db.terminal.findMany({
       where: {
         active: true,
+        store: { active: true },
         ...(actor.type === 'TERMINAL'
           ? { id: actor.id }
-          : { store: { merchant: { memberships: { some: { userId: actor.id } } } } }),
+          : { OR: staff.map(({ merchantId, storeId }) => ({ merchantId, ...(storeId && { storeId }) })) }),
       },
       select: {
         id: true, name: true, merchantId: true,
@@ -230,6 +251,8 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
         code: 'INVALID_INPUT', message: 'Check the request fields.',
         fields: error.issues.map((issue) => issue.path.filter((part) => typeof part !== 'symbol').join('.')),
       } });
+    } else if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2003'].includes(error.code)) {
+      res.status(409).json({ error: { code: 'CONFLICT', message: 'The operation conflicts with an existing record.' } });
     } else if (error.type === 'entity.parse.failed' || error instanceof URIError) {
       res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'The request could not be parsed.' } });
     } else if (error.type === 'entity.too.large') {
