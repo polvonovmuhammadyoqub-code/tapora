@@ -1,0 +1,246 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { createDatabase } from './db.js';
+import {
+  claimChannel, claimToken, identifier, receiptInput, uuid,
+} from '@tapora/shared/validation';
+import { receiptUpdatedEvent } from '@tapora/shared';
+import express, { type Request, type RequestHandler, type ErrorRequestHandler } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import helmet from 'helmet';
+import { Server } from 'socket.io';
+import { z } from 'zod';
+import type { Config } from './config.js';
+import { createReceiptService } from './receipts.js';
+import { type Actor, type Human, ApiError, createAuth, managers, requireRole } from './security.js';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const customerRoom = (id: string) => `customer:${id}`;
+
+export function createApp(config: Config, db = createDatabase(config.DATABASE_URL)) {
+  const app = express();
+  const server = createServer({ requestTimeout: 20_000, headersTimeout: 10_000 }, app);
+  const auth = createAuth(config, db);
+  const devOrigins = config.NODE_ENV === 'development' ?
+    Array.from({ length: 5 }, (_, index) => `http://localhost:${5173 + index}`) : [];
+  const supabaseOrigin = new URL(config.SUPABASE_URL).origin;
+
+  const io = new Server(server, {
+    transports: ['websocket'],
+    serveClient: false,
+    maxHttpBufferSize: 4_096,
+    allowRequest: (req, done) => {
+      const origin = req.headers.origin;
+      done(null, !origin || origin === config.APP_ORIGIN || devOrigins.includes(origin));
+    },
+  });
+  io.use(async (socket, next) => {
+    try {
+      const token: unknown = socket.handshake.auth.accessToken;
+      if (typeof token !== 'string') return next(new Error('Authentication required.'));
+      const actor = await auth.verifyHuman(token);
+      // The token payload is used only after Supabase verifies the token.
+      const payload = token.split('.')[1] ?? '';
+      const expiry = JSON.parse(Buffer.from(payload, 'base64url').toString()).exp;
+      if (typeof expiry !== 'number' || expiry * 1_000 <= Date.now()) {
+        return next(new Error('Authentication required.'));
+      }
+      socket.data.userId = actor.id;
+      socket.data.expiresIn = Math.min(5 * 60_000, expiry * 1_000 - Date.now());
+      next();
+    } catch {
+      next(new Error('Authentication required.'));
+    }
+  });
+  io.on('connection', (socket) => {
+    void socket.join(customerRoom(socket.data.userId));
+    const timeout = setTimeout(() => socket.disconnect(true), socket.data.expiresIn);
+    socket.on('disconnect', () => clearTimeout(timeout));
+  });
+
+  const receipts = createReceiptService(db, config.APP_ORIGIN, (userId) => {
+    io.to(customerRoom(userId)).emit(receiptUpdatedEvent);
+  });
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.TRUST_PROXY_HOPS);
+  app.use(helmet({
+    referrerPolicy: { policy: 'no-referrer' },
+    strictTransportSecurity: config.NODE_ENV === 'production' ? undefined : false,
+    contentSecurityPolicy: {
+      directives: {
+        connectSrc: ["'self'", supabaseOrigin, config.APP_ORIGIN.replace(/^http/, 'ws')],
+        frameAncestors: ["'none'"],
+        upgradeInsecureRequests: config.NODE_ENV === 'production' ? [] : null,
+      },
+    },
+  }));
+
+  app.get('/healthz', async (_req, res) => {
+    await db.$queryRaw`SELECT 1`;
+    res.set('Cache-Control', 'no-store').json({ status: 'ok' });
+  });
+
+  const api = express.Router();
+  app.use('/api/v1', api);
+  api.use((_req, res, next) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Request-ID': randomUUID() });
+    next();
+  });
+
+  function limiter(limit: number, windowMs: number, perActor = false) {
+    return rateLimit({
+      limit, windowMs, standardHeaders: 'draft-8', legacyHeaders: false,
+      ...(perActor && { keyGenerator: (_req: Request, res: express.Response) => {
+        const actor = res.locals.actor as Actor;
+        return `${actor.type}:${actor.id}`;
+      } }),
+      handler: (_req, _res, next) => next(new ApiError(429, 'RATE_LIMITED', 'Too many requests. Try again shortly.')),
+    });
+  }
+
+  const authenticate = (allowTerminal = false): RequestHandler => async (req, res, next) => {
+    res.locals.actor = await auth.authenticate(req.get('Authorization'), allowTerminal);
+    next();
+  };
+
+  api.use(limiter(180, 60_000));
+  api.use(express.json({ limit: '64kb' }));
+  const human = authenticate();
+  const claimLimit = limiter(12, 60_000, true);
+  const ingestLimit = limiter(90, 60_000, true);
+  const issueLimit = limiter(45, 60_000, true);
+
+  api.get('/config', (_req, res) => {
+    res.json({ supabaseUrl: config.SUPABASE_URL, supabasePublishableKey: config.SUPABASE_PUBLISHABLE_KEY });
+  });
+
+  api.get('/me', human, async (_req, res) => {
+    const actor = res.locals.actor as Human;
+    const user = await db.user.findUnique({
+      where: { id: actor.id },
+      select: {
+        isAdmin: true,
+        memberships: { select: { merchantId: true, merchant: { select: { name: true } }, role: true } },
+      },
+    });
+    res.json({
+      id: actor.id,
+      isAdmin: user?.isAdmin ?? false,
+      memberships: user?.memberships.map(({ merchant, ...membership }) => ({
+        ...membership, merchantName: merchant.name,
+      })) ?? [],
+    });
+  });
+
+  api.get('/terminals', authenticate(true), async (_req, res) => {
+    const actor = res.locals.actor as Actor;
+    const terminals = await db.terminal.findMany({
+      where: {
+        active: true,
+        ...(actor.type === 'TERMINAL'
+          ? { id: actor.id }
+          : { store: { merchant: { memberships: { some: { userId: actor.id } } } } }),
+      },
+      select: {
+        id: true, name: true, merchantId: true,
+        store: { select: { name: true, merchant: { select: { name: true } } } },
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take: 100,
+    });
+    res.json(terminals.map(({ store, ...terminal }) => ({
+      ...terminal, storeName: store.name, merchantName: store.merchant.name,
+    })));
+  });
+
+  api.post('/receipts/ingest', authenticate(true), ingestLimit, async (req, res) => {
+    const actor = res.locals.actor as Actor;
+    const data = receiptInput.parse(req.body);
+    const key = identifier.parse(req.get('Idempotency-Key'));
+    const result = await receipts.ingest(actor, data, key);
+    res.status(result.created ? 201 : 200).json(result);
+  });
+
+  api.post('/staff/receipts/:receiptId/handoff', human, issueLimit, async (req, res) => {
+    const { channel } = z.strictObject({ channel: claimChannel }).parse(req.body);
+    const id = uuid.parse(req.params.receiptId);
+    res.status(201).json(await receipts.issue(res.locals.actor as Human, id, channel));
+  });
+
+  api.post('/claims', human, claimLimit, async (req, res) => {
+    const { token, channel } = z.strictObject({ token: claimToken, channel: claimChannel }).parse(req.body);
+    res.json(await receipts.claim(res.locals.actor as Human, token, channel));
+  });
+
+  api.get('/receipts', human, async (_req, res) => {
+    const { id } = res.locals.actor as Human;
+    res.json(await receipts.ownedBy(id));
+  });
+
+  api.get('/receipts/:receiptId', human, async (req, res) => {
+    const { id } = res.locals.actor as Human;
+    res.json(await receipts.ownedDetail(id, uuid.parse(req.params.receiptId)));
+  });
+
+  api.get('/merchants/:merchantId/receipts', human, async (req, res) => {
+    const { id } = res.locals.actor as Human;
+    const merchantId = uuid.parse(req.params.merchantId);
+    await requireRole(db, id, merchantId, managers);
+    res.json(await receipts.forMerchant(merchantId, id));
+  });
+
+  api.get('/admin/audit', human, async (_req, res) => {
+    const { id } = res.locals.actor as Human;
+    const user = await db.user.findUnique({ where: { id }, select: { isAdmin: true } });
+    if (!user?.isAdmin) throw new ApiError(403, 'FORBIDDEN', 'Administrator access is required.');
+    const events = await db.auditLog.findMany({
+      include: { merchant: { select: { name: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+    });
+    res.json(events.map(({ merchant, ...event }) => ({ ...event, merchantName: merchant.name })));
+  });
+
+  app.use('/api', (_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Resource not found.')));
+
+  for (const workspace of ['cashier', 'merchant', 'admin', 'agent', 'customer']) {
+    const dist = resolve(root, 'apps', workspace, 'dist');
+    const isCustomer = workspace === 'customer';
+    const base = isCustomer ? '' : `/${workspace}`;
+    app.use(`${base}/assets`, express.static(resolve(dist, 'assets'), { immutable: true, maxAge: '1y' }));
+    const paths = isCustomer ? ['/', '/claim', '/pair', '/receipt/:receiptId'] : [`${base}/`];
+    app.get(paths, (_req, res, next) => {
+      res.set('Cache-Control', 'no-store').sendFile(resolve(dist, 'index.html'), (error) => {
+        if (error) next(error);
+      });
+    });
+  }
+  app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Resource not found.')));
+
+  const errors: ErrorRequestHandler = (error, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (error instanceof ApiError) {
+      if (error.status === 401) res.set('WWW-Authenticate', 'Bearer');
+      res.status(error.status).json({ error: { code: error.code, message: error.message } });
+    } else if (error instanceof z.ZodError) {
+      res.status(422).json({ error: {
+        code: 'INVALID_INPUT', message: 'Check the request fields.',
+        fields: error.issues.map((issue) => issue.path.filter((part) => typeof part !== 'symbol').join('.')),
+      } });
+    } else if (error.type === 'entity.parse.failed' || error instanceof URIError) {
+      res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'The request could not be parsed.' } });
+    } else if (error.type === 'entity.too.large') {
+      res.status(413).json({ error: { code: 'TOO_LARGE', message: 'Request body is too large.' } });
+    } else if (error.status === 404) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
+    } else {
+      console.error('Request failed', { requestId: res.get('X-Request-ID'), type: error.constructor?.name });
+      res.status(500).json({ error: { code: 'INTERNAL', message: 'An unexpected error occurred.' } });
+    }
+  };
+  app.use(errors);
+  return { server, io, db };
+}

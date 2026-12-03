@@ -1,0 +1,144 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum StaffRole {
+  OWNER
+  MANAGER
+  CASHIER
+}
+
+enum ClaimChannel {
+  QR
+  NFC
+}
+
+enum AuditAction {
+  RECEIPT_INGESTED
+  CLAIM_ISSUED
+  RECEIPT_CLAIMED
+}
+
+model User {
+  id            String            @id @db.Uuid
+  isAdmin       Boolean           @default(false)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  memberships   StaffMembership[]
+  receipts      Receipt[]
+}
+
+model Merchant {
+  id          String            @id @default(uuid()) @db.Uuid
+  name        String            @db.VarChar(120)
+  stores      Store[]
+  memberships StaffMembership[]
+  receipts    Receipt[]
+  auditLogs   AuditLog[]
+}
+
+model Store {
+  id         String     @id @default(uuid()) @db.Uuid
+  merchantId String     @db.Uuid
+  name       String     @db.VarChar(120)
+  merchant   Merchant   @relation(fields: [merchantId], references: [id])
+  terminals  Terminal[]
+
+  @@unique([merchantId, id])
+}
+
+model Terminal {
+  id             String    @id @default(uuid()) @db.Uuid
+  merchantId     String    @db.Uuid
+  storeId        String    @db.Uuid
+  name           String    @db.VarChar(120)
+  active         Boolean   @default(true)
+  credentialHash String?   @unique @db.Char(64)
+  store          Store     @relation(fields: [merchantId, storeId], references: [merchantId, id])
+  receipts       Receipt[]
+
+  @@unique([merchantId, id])
+  @@index([merchantId, storeId])
+}
+
+model StaffMembership {
+  userId     String    @db.Uuid
+  merchantId String    @db.Uuid
+  role       StaffRole
+  user       User      @relation(fields: [userId], references: [id])
+  merchant   Merchant  @relation(fields: [merchantId], references: [id])
+
+  @@id([userId, merchantId])
+  @@index([merchantId])
+}
+
+model Receipt {
+  id             String      @id @default(uuid()) @db.Uuid
+  merchantId     String      @db.Uuid
+  terminalId     String      @db.Uuid
+  externalSaleId String      @db.VarChar(100)
+  idempotencyKey String      @db.VarChar(100)
+  requestHash    String      @db.Char(64)
+  currency       String      @default("UZS") @db.Char(3)
+  isFiscal       Boolean     @default(false)
+  totalTiyin     BigInt
+  occurredAt     DateTime    @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  claimedById    String?     @db.Uuid
+  claimedAt      DateTime?   @db.Timestamptz(3)
+  merchant       Merchant    @relation(fields: [merchantId], references: [id])
+  terminal       Terminal    @relation(fields: [merchantId, terminalId], references: [merchantId, id])
+  claimedBy      User?       @relation(fields: [claimedById], references: [id], onDelete: Restrict)
+  items          ReceiptItem[]
+  claimTokens    ClaimToken[]
+
+  @@unique([terminalId, externalSaleId])
+  @@unique([terminalId, idempotencyKey])
+  @@index([merchantId, createdAt, id])
+  @@index([claimedById, occurredAt, id])
+}
+
+model ReceiptItem {
+  receiptId     String  @db.Uuid
+  position      Int
+  name          String  @db.VarChar(160)
+  quantity      Int
+  unitPriceTiyin BigInt
+  lineTotalTiyin BigInt
+  receipt       Receipt @relation(fields: [receiptId], references: [id])
+
+  @@id([receiptId, position])
+}
+
+model ClaimToken {
+  id         String       @id @default(uuid()) @db.Uuid
+  receiptId  String       @db.Uuid
+  digest     String       @unique @db.Char(64)
+  channel    ClaimChannel
+  expiresAt  DateTime     @db.Timestamptz(3)
+  consumedAt DateTime?    @db.Timestamptz(3)
+  revokedAt  DateTime?    @db.Timestamptz(3)
+  receipt    Receipt      @relation(fields: [receiptId], references: [id])
+
+  @@index([receiptId])
+}
+
+model AuditLog {
+  id         String      @id @default(uuid()) @db.Uuid
+  merchantId String      @db.Uuid
+  actorId    String      @db.Uuid
+  actorType  String      @db.VarChar(16)
+  action     AuditAction
+  resourceId String      @db.Uuid
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+  merchant   Merchant    @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId, createdAt])
+  @@index([createdAt, id])
+}
