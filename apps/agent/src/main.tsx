@@ -1,11 +1,18 @@
-import { useState, useEffect, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { simulatedSale, type IngestionResult, type TerminalInfo } from '@tapora/shared';
-import { errorText, formatDate, NonFiscal, Notice, PageTitle, RequestError, request, Shell } from '@tapora/shared/ui';
+import { useI18n } from '@tapora/shared/i18n';
+import { CheckIcon, PlusIcon, RefreshIcon, TerminalIcon, WifiOffIcon } from '@tapora/shared/icons';
+import {
+  AppProviders, NonFiscal, Notice, PageTitle, RequestError, Shell,
+  errorText, request, useOnlineStatus,
+} from '@tapora/shared/ui';
 import { list, remove, save, type Entry } from './outbox';
 import '@tapora/shared/theme.css';
 
 function Outbox({ terminal, credential }: { terminal: TerminalInfo; credential: string }) {
+  const { t, money, dateTime } = useI18n();
+  const online = useOnlineStatus();
   const [entries, setEntries] = useState<Entry[]>();
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -28,7 +35,7 @@ function Outbox({ terminal, credential }: { terminal: TerminalInfo; credential: 
       const key = crypto.randomUUID();
       await save({ key, sale: simulatedSale(terminal.id, key), createdAt: Date.now() });
       setEntries(await list(terminal.id));
-      setStatus('Sale saved to this browser’s outbox.');
+      setStatus(`${t.agent.queued}: ${key.slice(0, 8)}`);
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -46,7 +53,9 @@ function Outbox({ terminal, credential }: { terminal: TerminalInfo; credential: 
         if (entry.blockedReason) continue;
         try {
           await request<IngestionResult>('/receipts/ingest', credential, {
-            method: 'POST', headers: { 'Idempotency-Key': entry.key }, body: JSON.stringify(entry.sale),
+            method: 'POST',
+            headers: { 'Idempotency-Key': entry.key },
+            body: JSON.stringify(entry.sale),
           });
         } catch (failure) {
           if (failure instanceof RequestError && [400, 409, 413, 422].includes(failure.status)) {
@@ -72,30 +81,61 @@ function Outbox({ terminal, credential }: { terminal: TerminalInfo; credential: 
   }
 
   return (
-    <section className="panel stack max-w-3xl">
-      <div className="flex flex-wrap justify-between gap-2">
-        <div><h2>{terminal.name}</h2><p className="muted">{terminal.merchantName} · {terminal.storeName}</p></div>
+    <section className="tapora-surface max-w-3xl space-y-5 rounded-3xl p-6 sm:p-8">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--bg-emerald-soft)] text-[var(--emerald)]">
+            <TerminalIcon size={22} />
+          </span>
+          <div>
+            <h2 className="text-xl font-bold">{terminal.name}</h2>
+            <p className="text-xs text-[var(--text-muted)]">{terminal.merchantName} · {terminal.storeName}</p>
+          </div>
+        </div>
         <NonFiscal />
       </div>
-      <div className="flex flex-wrap gap-2">
-        <button className="primary" disabled={busy || !entries} onClick={() => void enqueue()}>Queue simulated sale</button>
-        <button className="secondary" disabled={busy || !entries?.some((entry) => !entry.blockedReason)} onClick={() => void synchronize()}>
-          {busy ? 'Working…' : 'Sync queued sales'}
+
+      <div className="flex flex-wrap gap-2.5">
+        <button type="button" className="tapora-btn-primary text-xs" disabled={busy || !entries} onClick={() => void enqueue()}>
+          <PlusIcon size={15} />
+          <span>{t.agent.queueBtn}</span>
+        </button>
+        <button
+          type="button"
+          className="tapora-btn-secondary text-xs"
+          disabled={busy || !online || !entries?.some((entry) => !entry.blockedReason)}
+          onClick={() => void synchronize()}
+        >
+          {online ? <RefreshIcon size={15} /> : <WifiOffIcon size={15} />}
+          <span>{busy ? t.loading : t.agent.syncBtn}</span>
         </button>
       </div>
+
       {status && <Notice>{status}</Notice>}
       {error && <Notice error>{error}</Notice>}
-      {entries?.length === 0 && <p className="muted">The outbox is empty.</p>}
+
+      {entries?.length === 0 && <p className="text-sm text-[var(--text-muted)]">{t.agent.emptyOutbox}</p>}
       {!!entries?.length && (
-        <ul aria-label="Queued sales">
+        <ul className="divide-y divide-[var(--border-color)]" aria-label="Queued sales">
           {entries.map((entry) => (
-            <li key={entry.key} className="receipt-row">
+            <li key={entry.key} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
               <div className="min-w-0 break-all">
-                <strong>{entry.sale.externalSaleId}</strong>
-                <p className="muted">{formatDate(entry.sale.occurredAt)} UZT</p>
-                {entry.blockedReason && <p className="muted">{entry.blockedReason}</p>}
+                <strong className="font-mono text-sm">{entry.sale.externalSaleId}</strong>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {dateTime(entry.sale.occurredAt)} UZT · <span className="tabular-nums font-semibold">{money(entry.sale.totalTiyin)}</span>
+                </p>
+                {entry.blockedReason && <p className="mt-1 text-xs text-red-600 dark:text-red-400">{entry.blockedReason}</p>}
               </div>
-              <span className="muted">{entry.blockedReason ? 'Needs review' : 'Queued'}</span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${
+                  entry.blockedReason
+                    ? 'bg-[var(--bg-error-soft)] text-red-700 dark:text-red-300'
+                    : 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                }`}
+              >
+                {!entry.blockedReason && <CheckIcon size={12} />}
+                {entry.blockedReason ? t.agent.needsReview : t.agent.queued}
+              </span>
             </li>
           ))}
         </ul>
@@ -104,7 +144,8 @@ function Outbox({ terminal, credential }: { terminal: TerminalInfo; credential: 
   );
 }
 
-function Agent() {
+function AgentApp() {
+  const { t } = useI18n();
   const [binding, setBinding] = useState<{ credential: string; terminal: TerminalInfo }>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -131,22 +172,47 @@ function Agent() {
 
   return (
     <Shell section="Agent">
-      <PageTitle title="POS agent outbox" description="Queue simulated sales on this device and sync them when the connection returns." />
+      <PageTitle
+        title={t.agent.title}
+        description="Queue simulated non-fiscal sales in IndexedDB and sync them idempotently when connectivity returns."
+      />
       {binding ? (
-        <div className="stack">
+        <div className="space-y-4">
           <Outbox terminal={binding.terminal} credential={binding.credential} />
-          <button className="quiet w-fit" onClick={() => setBinding(undefined)}>Disconnect terminal</button>
+          <button type="button" className="tapora-btn-secondary text-xs" onClick={() => setBinding(undefined)}>
+            {t.agent.disconnectBtn}
+          </button>
         </div>
       ) : (
-        <form className="panel stack max-w-md" onSubmit={(event) => void connect(event)}>
-          <h2>Connect terminal</h2>
-          <label>Terminal credential<input name="credential" type="password" autoComplete="off" spellCheck={false} required /></label>
+        <form className="tapora-surface max-w-md space-y-4 rounded-3xl p-6 sm:p-8" onSubmit={(event) => void connect(event)}>
+          <div className="flex items-center gap-2.5">
+            <TerminalIcon size={20} className="text-[var(--emerald)]" />
+            <h2 className="text-xl font-bold">{t.agent.connectTitle}</h2>
+          </div>
+          <label className="block space-y-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+            <span>{t.agent.credentialLabel}</span>
+            <input
+              className="tapora-input font-mono text-xs"
+              name="credential"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="tpr_..."
+              required
+            />
+          </label>
           {error && <Notice error>{error}</Notice>}
-          <button className="primary w-fit" disabled={busy}>{busy ? 'Connecting…' : 'Connect terminal'}</button>
+          <button className="tapora-btn-primary w-full" disabled={busy}>
+            {busy ? t.connecting : t.agent.connectBtn}
+          </button>
         </form>
       )}
     </Shell>
   );
 }
 
-createRoot(document.getElementById('root')!).render(<Agent />);
+createRoot(document.getElementById('root')!).render(
+  <AppProviders>
+    <AgentApp />
+  </AppProviders>,
+);

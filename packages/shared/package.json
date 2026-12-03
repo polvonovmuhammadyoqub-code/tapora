@@ -7,6 +7,10 @@
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
     "./validation": { "types": "./dist/validation.d.ts", "default": "./dist/validation.js" },
     "./ui": "./src/ui.tsx",
+    "./i18n": "./src/i18n.tsx",
+    "./icons": "./src/icons.tsx",
+    "./charts": "./src/charts.tsx",
+    "./export": "./src/export.ts",
     "./theme.css": "./src/theme.css"
   },
   "scripts": {

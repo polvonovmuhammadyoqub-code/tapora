@@ -1,41 +1,391 @@
+import { useMemo, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { AuditEntry } from '@tapora/shared';
-import { AuthWorkspace, formatDate, Notice, useResource } from '@tapora/shared/ui';
+import type { AuditEntry, Profile } from '@tapora/shared';
+import { BarTrendChart, DonutChart } from '@tapora/shared/charts';
+import { downloadCsv, downloadReportPdf } from '@tapora/shared/export';
+import { useI18n } from '@tapora/shared/i18n';
+import {
+  ActivityIcon, ChartIcon, DownloadIcon, ReceiptIcon, RefreshIcon, SearchIcon,
+  SettingsIcon, ShieldIcon, SparklesIcon, StoreIcon, TerminalIcon, UsersIcon,
+} from '@tapora/shared/icons';
+import {
+  ApiPendingBanner, AuthWorkspace, EmptyState, Notice, PageTitle, SkeletonList,
+  StatCard, useResource,
+} from '@tapora/shared/ui';
 import '@tapora/shared/theme.css';
 
-const labels = {
-  RECEIPT_INGESTED: 'Receipt recorded',
-  CLAIM_ISSUED: 'Handoff issued',
-  RECEIPT_CLAIMED: 'Receipt claimed',
-};
+type AdminTab = 'overview' | 'audit' | 'merchants' | 'users' | 'terminals' | 'subscriptions' | 'settings';
 
-function Audit({ token }: { token: string }) {
-  const { data, error } = useResource<AuditEntry[]>('/admin/audit', token);
+function AdminConsole({ token }: { token: string }) {
+  const { t, dateTime, shortDate } = useI18n();
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [revision, setRevision] = useState(0);
+  const [actionFilter, setActionFilter] = useState<'ALL' | AuditEntry['action']>('ALL');
+  const [actorFilter, setActorFilter] = useState<'ALL' | 'USER' | 'TERMINAL'>('ALL');
+  const [search, setSearch] = useState('');
+
+  const { data: profile } = useResource<Profile>('/me', token, revision);
+  const { data: audit, error } = useResource<AuditEntry[]>('/admin/audit', token, revision);
+
+  const entries = useMemo(() => audit ?? [], [audit]);
+
+  const stats = useMemo(() => {
+    const ingested = entries.filter((e) => e.action === 'RECEIPT_INGESTED').length;
+    const issued = entries.filter((e) => e.action === 'CLAIM_ISSUED').length;
+    const claimed = entries.filter((e) => e.action === 'RECEIPT_CLAIMED').length;
+    const merchants = new Map<string, { id: string; name: string; events: number }>();
+    const users = new Set<string>();
+    const terminals = new Set<string>();
+
+    for (const e of entries) {
+      const m = merchants.get(e.merchantId) ?? { id: e.merchantId, name: e.merchantName, events: 0 };
+      m.events += 1;
+      merchants.set(e.merchantId, m);
+      if (e.actorType === 'USER') users.add(e.actorId);
+      if (e.actorType === 'TERMINAL') terminals.add(e.actorId);
+    }
+
+    return {
+      ingested,
+      issued,
+      claimed,
+      merchants: Array.from(merchants.values()),
+      userIds: Array.from(users),
+      terminalIds: Array.from(terminals),
+    };
+  }, [entries]);
+
+  const activitySeries = useMemo(() => {
+    const buckets = new Map<string, number>();
+    for (const e of [...entries].reverse()) {
+      const label = shortDate(e.createdAt);
+      buckets.set(label, (buckets.get(label) ?? 0) + 1);
+    }
+    return Array.from(buckets.entries()).slice(-10).map(([label, value]) => ({ label, value }));
+  }, [entries, shortDate]);
+
+  const filteredAudit = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return entries.filter((e) => {
+      if (actionFilter !== 'ALL' && e.action !== actionFilter) return false;
+      if (actorFilter !== 'ALL' && e.actorType !== actorFilter) return false;
+      if (!q) return true;
+      return (
+        e.merchantName.toLowerCase().includes(q) ||
+        e.resourceId.toLowerCase().includes(q) ||
+        e.actorId.toLowerCase().includes(q)
+      );
+    });
+  }, [entries, actionFilter, actorFilter, search]);
+
+  const actionLabels: Record<AuditEntry['action'], string> = {
+    RECEIPT_INGESTED: t.admin.ingested,
+    CLAIM_ISSUED: t.admin.handoffIssued,
+    RECEIPT_CLAIMED: t.admin.claimed,
+  };
+
+  function exportAuditCsv() {
+    downloadCsv(
+      'tapora-admin-audit',
+      ['ID', 'Action', 'Merchant', 'ActorType', 'ActorID', 'ResourceID', 'CreatedAt'],
+      filteredAudit.map((e) => [e.id, e.action, e.merchantName, e.actorType, e.actorId, e.resourceId, e.createdAt]),
+    );
+  }
+
+  function exportAuditPdf() {
+    downloadReportPdf({
+      filename: 'tapora-admin-audit.pdf',
+      title: 'TAPORA Super Admin Audit',
+      subtitle: `${filteredAudit.length} events`,
+      badge: 'Platform Audit',
+      kpis: [
+        { label: t.admin.ingested, value: String(stats.ingested) },
+        { label: t.admin.handoffIssued, value: String(stats.issued) },
+        { label: t.admin.claimed, value: String(stats.claimed) },
+        { label: t.admin.merchants, value: String(stats.merchants.length) },
+      ],
+      columns: ['Action', 'Merchant', 'Actor', 'Resource ID', 'Time (UZT)'],
+      rows: filteredAudit.map((e) => [
+        actionLabels[e.action],
+        e.merchantName,
+        e.actorType,
+        e.resourceId.slice(0, 14),
+        dateTime(e.createdAt),
+      ]),
+    });
+  }
+
+  const navItems: Array<{ id: AdminTab; label: string; icon: ReactNode }> = [
+    { id: 'overview', label: t.admin.overview, icon: <ChartIcon size={16} /> },
+    { id: 'audit', label: t.admin.audit, icon: <ActivityIcon size={16} /> },
+    { id: 'merchants', label: t.admin.merchants, icon: <StoreIcon size={16} /> },
+    { id: 'users', label: t.admin.users, icon: <UsersIcon size={16} /> },
+    { id: 'terminals', label: t.admin.terminals, icon: <TerminalIcon size={16} /> },
+    { id: 'subscriptions', label: t.admin.subscriptions, icon: <SparklesIcon size={16} /> },
+    { id: 'settings', label: t.admin.settings, icon: <SettingsIcon size={16} /> },
+  ];
+
   if (error) return <Notice error>{error}</Notice>;
-  if (!data) return <Notice>Loading audit history…</Notice>;
+  if (!audit) return <SkeletonList rows={4} />;
+
   return (
-    <section className="panel stack">
-      <h2>Recent activity</h2>
-      {data.length === 0 ? <Notice>No audit activity yet.</Notice> : (
-        <ul>
-          {data.map((entry) => (
-            <li key={entry.id} className="receipt-row">
-              <div className="min-w-0">
-                <strong>{labels[entry.action]}</strong>
-                <p className="muted">{entry.merchantName} · {entry.actorType === 'USER' ? 'User' : 'Terminal'}</p>
-                <p className="muted break-all">{entry.resourceId}</p>
-              </div>
-              <span className="muted">{formatDate(entry.createdAt)} UZT</span>
-            </li>
+    <div className="space-y-6">
+      <PageTitle
+        title={t.workspaces.admin}
+        description="Pilot platform monitoring, audit logs, and operator governance."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {profile?.isAdmin && (
+              <span className="receipt-tag">
+                <ShieldIcon size={12} />
+                Admin
+              </span>
+            )}
+            <button type="button" onClick={() => setRevision((v) => v + 1)} className="tapora-btn-secondary text-xs">
+              <RefreshIcon size={14} />
+              <span>{t.refresh}</span>
+            </button>
+          </div>
+        }
+      />
+
+      <div className="grid gap-6 lg:grid-cols-[230px_1fr]">
+        <aside className="hidden lg:block">
+          <nav className="tapora-surface sticky top-20 space-y-1 rounded-3xl p-3" aria-label="Admin sections">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
+                  tab === item.id
+                    ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </button>
+            ))}
+          </nav>
+        </aside>
+
+        <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1 lg:hidden">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold ${
+                tab === item.id
+                  ? 'border-[var(--emerald)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                  : 'border-[var(--border-color)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
           ))}
-        </ul>
-      )}
-    </section>
+        </div>
+
+        <div className="min-w-0 space-y-6">
+          {/* PLATFORM STATISTICS */}
+          {tab === 'overview' && (
+            <div className="space-y-6 animate-fade-up">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <StatCard accent label={t.admin.ingested} value={String(stats.ingested)} hint="From latest 50 events" icon={<ReceiptIcon size={18} />} />
+                <StatCard label={t.admin.handoffIssued} value={String(stats.issued)} icon={<ActivityIcon size={18} />} />
+                <StatCard label={t.admin.claimed} value={String(stats.claimed)} icon={<ShieldIcon size={18} />} />
+                <StatCard label={t.admin.merchants} value={String(stats.merchants.length)} hint={`${stats.terminalIds.length} terminals`} icon={<StoreIcon size={18} />} />
+              </div>
+
+              <div className="grid gap-6 xl:grid-cols-2">
+                <div className="tapora-surface rounded-3xl p-6 space-y-4">
+                  <h2 className="text-lg font-bold">{t.admin.overview}</h2>
+                  <BarTrendChart data={activitySeries} formatValue={(v) => `${v}`} emptyLabel="No events" />
+                </div>
+                <div className="tapora-surface rounded-3xl p-6 space-y-4">
+                  <h2 className="text-lg font-bold">{t.admin.audit}</h2>
+                  <DonutChart
+                    slices={[
+                      { label: t.admin.ingested, value: stats.ingested, color: '#0E6B4B' },
+                      { label: t.admin.handoffIssued, value: stats.issued, color: '#2B6CB0' },
+                      { label: t.admin.claimed, value: stats.claimed, color: '#C9F27B' },
+                    ]}
+                    centerLabel="Events"
+                    centerValue={String(entries.length)}
+                    formatValue={(v) => String(v)}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* AUDIT LOGS */}
+          {tab === 'audit' && (
+            <div className="tapora-surface space-y-4 rounded-3xl p-5 sm:p-6 animate-fade-up">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-bold">{t.admin.audit}</h2>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={exportAuditCsv} disabled={filteredAudit.length === 0} className="tapora-btn-secondary text-xs">
+                    <DownloadIcon size={14} />
+                    <span>{t.downloadCsv}</span>
+                  </button>
+                  <button type="button" onClick={exportAuditPdf} disabled={filteredAudit.length === 0} className="tapora-btn-primary text-xs">
+                    <DownloadIcon size={14} />
+                    <span>{t.downloadPdf}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="relative">
+                  <SearchIcon size={15} className="pointer-events-none absolute top-3 left-3.5 text-[var(--text-muted)]" />
+                  <input
+                    className="tapora-input pl-9"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={`${t.search}…`}
+                  />
+                </div>
+                <select className="tapora-input" value={actionFilter} onChange={(e) => setActionFilter(e.target.value as 'ALL' | AuditEntry['action'])}>
+                  <option value="ALL">{t.all}</option>
+                  <option value="RECEIPT_INGESTED">{t.admin.ingested}</option>
+                  <option value="CLAIM_ISSUED">{t.admin.handoffIssued}</option>
+                  <option value="RECEIPT_CLAIMED">{t.admin.claimed}</option>
+                </select>
+                <select className="tapora-input" value={actorFilter} onChange={(e) => setActorFilter(e.target.value as 'ALL' | 'USER' | 'TERMINAL')}>
+                  <option value="ALL">{t.all}</option>
+                  <option value="USER">{t.admin.userActor}</option>
+                  <option value="TERMINAL">{t.admin.terminalActor}</option>
+                </select>
+              </div>
+
+              {filteredAudit.length === 0 ? (
+                <EmptyState icon={<ActivityIcon size={24} />} title={t.admin.audit} description="No audit entries match your filters." />
+              ) : (
+                <ul className="divide-y divide-[var(--border-color)]">
+                  {filteredAudit.map((entry) => (
+                    <li key={entry.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="receipt-tag">{actionLabels[entry.action]}</span>
+                          <strong className="text-sm">{entry.merchantName}</strong>
+                        </div>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {entry.actorType === 'USER' ? t.admin.userActor : t.admin.terminalActor}: <span className="font-mono">{entry.actorId.slice(0, 12)}…</span>
+                          {' · '}Resource: <span className="font-mono">{entry.resourceId}</span>
+                        </p>
+                      </div>
+                      <span className="tabular-nums text-xs text-[var(--text-muted)]">{dateTime(entry.createdAt)} UZT</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* MERCHANTS */}
+          {tab === 'merchants' && (
+            <div className="space-y-4 animate-fade-up">
+              <ApiPendingBanner
+                title={t.admin.merchants}
+                detail="Merchant onboarding and suspension are operator-controlled in Pilot v1. Below are merchants observed in the live audit feed."
+                endpoint="GET / POST /api/v1/admin/merchants"
+              />
+              <div className="tapora-surface rounded-3xl p-6 space-y-3">
+                {stats.merchants.map((m) => (
+                  <div key={m.id} className="flex items-center justify-between border-b border-[var(--border-color)] py-3 last:border-b-0">
+                    <div>
+                      <p className="font-bold">{m.name}</p>
+                      <p className="font-mono text-xs text-[var(--text-muted)]">{m.id}</p>
+                    </div>
+                    <span className="receipt-tag">{m.events} events</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* USERS */}
+          {tab === 'users' && (
+            <div className="space-y-4 animate-fade-up">
+              <ApiPendingBanner
+                title={t.admin.users}
+                detail="Supabase user directory and staff role grants require /api/v1/admin/users."
+                endpoint="GET / PATCH /api/v1/admin/users"
+              />
+              <div className="tapora-surface rounded-3xl p-6 space-y-2 text-xs">
+                <p className="font-bold text-sm">Observed User Actors ({stats.userIds.length})</p>
+                {stats.userIds.map((uid) => (
+                  <p key={uid} className="font-mono text-[var(--text-secondary)]">{uid}</p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TERMINALS */}
+          {tab === 'terminals' && (
+            <div className="space-y-4 animate-fade-up">
+              <ApiPendingBanner
+                title={t.admin.terminals}
+                detail="Global terminal registry, activation toggles, and key rotation require /api/v1/admin/terminals."
+                endpoint="GET / POST /api/v1/admin/terminals"
+              />
+              <div className="tapora-surface rounded-3xl p-6 space-y-2 text-xs">
+                <p className="font-bold text-sm">Observed Terminal Actors ({stats.terminalIds.length})</p>
+                {stats.terminalIds.length === 0 ? (
+                  <p className="text-[var(--text-muted)]">No terminal-key ingestions in latest 50 events.</p>
+                ) : (
+                  stats.terminalIds.map((tid) => (
+                    <p key={tid} className="font-mono text-[var(--text-secondary)]">{tid}</p>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* SUBSCRIPTIONS */}
+          {tab === 'subscriptions' && (
+            <div className="space-y-4 animate-fade-up">
+              <ApiPendingBanner
+                title={t.admin.subscriptions}
+                detail="Merchant SaaS billing tiers and terminal quota enforcement require /api/v1/admin/subscriptions."
+                endpoint="GET / PATCH /api/v1/admin/subscriptions"
+              />
+              <EmptyState icon={<SparklesIcon size={24} />} title={t.admin.subscriptions} description={t.apiPending} />
+            </div>
+          )}
+
+          {/* SYSTEM SETTINGS */}
+          {tab === 'settings' && (
+            <div className="space-y-4 animate-fade-up">
+              <ApiPendingBanner
+                title={t.admin.settings}
+                detail="Runtime rate limits (180 req/IP/min, 12 claims/min) and 5-minute handoff TTL are server-enforced in Pilot v1."
+                endpoint="GET / PUT /api/v1/admin/settings"
+              />
+              <div className="tapora-surface rounded-3xl p-6 space-y-2 text-sm text-[var(--text-secondary)]">
+                <p><strong>Handoff TTL:</strong> 5 minutes (DB clock enforced)</p>
+                <p><strong>Rate limits:</strong> 180 req/min/IP · 90 ingests · 45 handoffs · 12 claims</p>
+                <p><strong>Fiscal Mode:</strong> Non-fiscal pilot boundary active</p>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
 createRoot(document.getElementById('root')!).render(
-  <AuthWorkspace section="Admin" title="Platform audit" description="Review recent receipt and handoff events across the pilot.">
-    {(session) => <Audit token={session.access_token} />}
+  <AuthWorkspace
+    section="Admin"
+    wide
+    hintEmail="admin@tapora.test"
+    title="Super Admin console"
+    description="Review platform audit events, merchant activity, and pilot governance."
+  >
+    {(session) => <AdminConsole token={session.access_token} />}
   </AuthWorkspace>,
 );
