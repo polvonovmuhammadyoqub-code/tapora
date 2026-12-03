@@ -1,20 +1,20 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { AuditEntry, Profile } from '@tapora/shared';
+import type { AuditEntry, ComparableProduct, MutationResult, Paged, Profile } from '@tapora/shared';
 import { BarTrendChart, DonutChart } from '@tapora/shared/charts';
 import { downloadCsv, downloadReportPdf } from '@tapora/shared/export';
 import { useI18n } from '@tapora/shared/i18n';
 import {
-  ActivityIcon, ChartIcon, DownloadIcon, ReceiptIcon, RefreshIcon, SearchIcon,
-  SettingsIcon, ShieldIcon, SparklesIcon, StoreIcon, TerminalIcon, UsersIcon,
+  ActivityIcon, ChartIcon, CheckIcon, DownloadIcon, PlusIcon, ReceiptIcon, RefreshIcon,
+  SearchIcon, SettingsIcon, ShieldIcon, StoreIcon, TagIcon, TerminalIcon, UsersIcon,
 } from '@tapora/shared/icons';
 import {
   ApiPendingBanner, AuthWorkspace, EmptyState, Notice, PageTitle, SkeletonList,
-  StatCard, useResource,
+  StatCard, errorText, mutate, useResource,
 } from '@tapora/shared/ui';
 import '@tapora/shared/theme.css';
 
-type AdminTab = 'overview' | 'audit' | 'merchants' | 'users' | 'terminals' | 'subscriptions' | 'settings';
+type AdminTab = 'overview' | 'audit' | 'comparables' | 'merchants' | 'users' | 'terminals' | 'settings';
 
 function AdminConsole({ token }: { token: string }) {
   const { t, dateTime, shortDate } = useI18n();
@@ -24,8 +24,19 @@ function AdminConsole({ token }: { token: string }) {
   const [actorFilter, setActorFilter] = useState<'ALL' | 'USER' | 'TERMINAL'>('ALL');
   const [search, setSearch] = useState('');
 
+  // Verified GTIN Comparable Admin state
+  const [gtin, setGtin] = useState('');
+  const [compName, setCompName] = useState('');
+  const [packageLabel, setPackageLabel] = useState('');
+  const [mapProductId, setMapProductId] = useState('');
+  const [mapComparableId, setMapComparableId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [compErr, setCompErr] = useState('');
+  const [compMsg, setCompMsg] = useState('');
+
   const { data: profile } = useResource<Profile>('/me', token, revision);
   const { data: audit, error } = useResource<AuditEntry[]>('/admin/audit', token, revision);
+  const { data: comparables } = useResource<Paged<ComparableProduct>>('/customer/comparables?page=1&limit=99', token, revision);
 
   const entries = useMemo(() => audit ?? [], [audit]);
 
@@ -84,6 +95,52 @@ function AdminConsole({ token }: { token: string }) {
     RECEIPT_CLAIMED: t.admin.claimed,
   };
 
+  async function verifyComparable(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setCompErr('');
+    setCompMsg('');
+    try {
+      const res = await mutate<MutationResult>('/admin/advanced/comparables', token, 'POST', {
+        gtin: gtin.trim(),
+        name: compName.trim(),
+        packageLabel: packageLabel.trim(),
+      });
+      setGtin('');
+      setCompName('');
+      setPackageLabel('');
+      setMapComparableId(res.id);
+      setRevision((v) => v + 1);
+      setCompMsg(`Verified comparable ${res.id}`);
+    } catch (failure) {
+      setCompErr(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function mapProductToComparable(e: FormEvent) {
+    e.preventDefault();
+    if (!mapProductId.trim()) return;
+    setBusy(true);
+    setCompErr('');
+    setCompMsg('');
+    try {
+      await mutate<MutationResult>(
+        `/admin/advanced/products/${mapProductId.trim().toLowerCase()}/comparable`,
+        token,
+        'PUT',
+        { comparableId: mapComparableId.trim() ? mapComparableId.trim().toLowerCase() : null },
+      );
+      setMapProductId('');
+      setCompMsg('Product comparable mapping updated.');
+    } catch (failure) {
+      setCompErr(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function exportAuditCsv() {
     downloadCsv(
       'tapora-admin-audit',
@@ -118,10 +175,10 @@ function AdminConsole({ token }: { token: string }) {
   const navItems: Array<{ id: AdminTab; label: string; icon: ReactNode }> = [
     { id: 'overview', label: t.admin.overview, icon: <ChartIcon size={16} /> },
     { id: 'audit', label: t.admin.audit, icon: <ActivityIcon size={16} /> },
+    { id: 'comparables', label: t.admin.comparables, icon: <TagIcon size={16} /> },
     { id: 'merchants', label: t.admin.merchants, icon: <StoreIcon size={16} /> },
     { id: 'users', label: t.admin.users, icon: <UsersIcon size={16} /> },
     { id: 'terminals', label: t.admin.terminals, icon: <TerminalIcon size={16} /> },
-    { id: 'subscriptions', label: t.admin.subscriptions, icon: <SparklesIcon size={16} /> },
     { id: 'settings', label: t.admin.settings, icon: <SettingsIcon size={16} /> },
   ];
 
@@ -132,7 +189,7 @@ function AdminConsole({ token }: { token: string }) {
     <div className="space-y-6">
       <PageTitle
         title={t.workspaces.admin}
-        description="Pilot platform monitoring, audit logs, and operator governance."
+        description="Platform audit logs, GTIN comparable verification, and pilot governance."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {profile?.isAdmin && (
@@ -189,11 +246,11 @@ function AdminConsole({ token }: { token: string }) {
         </div>
 
         <div className="min-w-0 space-y-6">
-          {/* PLATFORM STATISTICS */}
+          {/* OVERVIEW */}
           {tab === 'overview' && (
             <div className="space-y-6 animate-fade-up">
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard accent label={t.admin.ingested} value={String(stats.ingested)} hint="From latest 50 events" icon={<ReceiptIcon size={18} />} />
+                <StatCard accent label={t.admin.ingested} value={String(stats.ingested)} hint="Latest 50 audit events" icon={<ReceiptIcon size={18} />} />
                 <StatCard label={t.admin.handoffIssued} value={String(stats.issued)} icon={<ActivityIcon size={18} />} />
                 <StatCard label={t.admin.claimed} value={String(stats.claimed)} icon={<ShieldIcon size={18} />} />
                 <StatCard label={t.admin.merchants} value={String(stats.merchants.length)} hint={`${stats.terminalIds.length} terminals`} icon={<StoreIcon size={18} />} />
@@ -221,7 +278,7 @@ function AdminConsole({ token }: { token: string }) {
             </div>
           )}
 
-          {/* AUDIT LOGS */}
+          {/* AUDIT */}
           {tab === 'audit' && (
             <div className="tapora-surface space-y-4 rounded-3xl p-5 sm:p-6 animate-fade-up">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -241,12 +298,7 @@ function AdminConsole({ token }: { token: string }) {
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="relative">
                   <SearchIcon size={15} className="pointer-events-none absolute top-3 left-3.5 text-[var(--text-muted)]" />
-                  <input
-                    className="tapora-input pl-9"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={`${t.search}…`}
-                  />
+                  <input className="tapora-input pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`${t.search}…`} />
                 </div>
                 <select className="tapora-input" value={actionFilter} onChange={(e) => setActionFilter(e.target.value as 'ALL' | AuditEntry['action'])}>
                   <option value="ALL">{t.all}</option>
@@ -285,13 +337,59 @@ function AdminConsole({ token }: { token: string }) {
             </div>
           )}
 
-          {/* MERCHANTS */}
+          {/* VERIFIED GTIN COMPARABLES (LIVE PHASE 2/3 ADMIN API) */}
+          {tab === 'comparables' && (
+            <div className="space-y-5 animate-fade-up">
+              {compErr && <Notice error>{compErr}</Notice>}
+              {compMsg && <Notice>{compMsg}</Notice>}
+
+              <form onSubmit={(e) => void verifyComparable(e)} className="tapora-surface grid gap-3 rounded-3xl p-5 sm:grid-cols-2 lg:grid-cols-4">
+                <input className="tapora-input font-mono text-xs" value={gtin} onChange={(e) => setGtin(e.target.value)} placeholder="Valid GTIN (8/12/13/14 digits)" required />
+                <input className="tapora-input" value={compName} onChange={(e) => setCompName(e.target.value)} placeholder="Verified product name" required />
+                <input className="tapora-input" value={packageLabel} onChange={(e) => setPackageLabel(e.target.value)} placeholder="Package (e.g. 1 L bottle)" required />
+                <button type="submit" disabled={busy} className="tapora-btn-primary text-xs">
+                  <PlusIcon size={15} />
+                  <span>Verify GTIN</span>
+                </button>
+              </form>
+
+              <form onSubmit={(e) => void mapProductToComparable(e)} className="tapora-surface grid gap-3 rounded-3xl p-5 sm:grid-cols-[1.2fr_1.2fr_auto]">
+                <input className="tapora-input font-mono text-xs" value={mapProductId} onChange={(e) => setMapProductId(e.target.value)} placeholder="Merchant Product UUID" required />
+                <select className="tapora-input" value={mapComparableId} onChange={(e) => setMapComparableId(e.target.value)}>
+                  <option value="">Clear mapping (null)</option>
+                  {(comparables?.items ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>{c.name} · {c.packageLabel} ({c.gtin})</option>
+                  ))}
+                </select>
+                <button type="submit" disabled={busy} className="tapora-btn-secondary text-xs">
+                  <CheckIcon size={15} />
+                  <span>Map Product</span>
+                </button>
+              </form>
+
+              <div className="tapora-surface rounded-3xl p-5 space-y-3">
+                <h3 className="text-base font-bold">Verified Comparables ({comparables?.items.length ?? 0})</h3>
+                <ul className="divide-y divide-[var(--border-color)] text-xs">
+                  {(comparables?.items ?? []).map((c) => (
+                    <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                      <div>
+                        <strong className="text-sm">{c.name}</strong>
+                        <p className="text-[var(--text-muted)]">{c.packageLabel} · GTIN {c.gtin}</p>
+                      </div>
+                      <span className="font-mono text-[var(--text-muted)]">{c.id}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
+
           {tab === 'merchants' && (
             <div className="space-y-4 animate-fade-up">
               <ApiPendingBanner
                 title={t.admin.merchants}
-                detail="Merchant onboarding and suspension are operator-controlled in Pilot v1. Below are merchants observed in the live audit feed."
-                endpoint="GET / POST /api/v1/admin/merchants"
+                detail="Global merchant onboarding remains operator-controlled. Observed active merchants from audit stream:"
+                endpoint="Operator provisioned"
               />
               <div className="tapora-surface rounded-3xl p-6 space-y-3">
                 {stats.merchants.map((m) => (
@@ -307,13 +405,12 @@ function AdminConsole({ token }: { token: string }) {
             </div>
           )}
 
-          {/* USERS */}
           {tab === 'users' && (
             <div className="space-y-4 animate-fade-up">
               <ApiPendingBanner
                 title={t.admin.users}
-                detail="Supabase user directory and staff role grants require /api/v1/admin/users."
-                endpoint="GET / PATCH /api/v1/admin/users"
+                detail="Platform user directory remains managed via Supabase Auth + operator database process."
+                endpoint="Supabase Auth Admin"
               />
               <div className="tapora-surface rounded-3xl p-6 space-y-2 text-xs">
                 <p className="font-bold text-sm">Observed User Actors ({stats.userIds.length})</p>
@@ -324,13 +421,12 @@ function AdminConsole({ token }: { token: string }) {
             </div>
           )}
 
-          {/* TERMINALS */}
           {tab === 'terminals' && (
             <div className="space-y-4 animate-fade-up">
               <ApiPendingBanner
                 title={t.admin.terminals}
-                detail="Global terminal registry, activation toggles, and key rotation require /api/v1/admin/terminals."
-                endpoint="GET / POST /api/v1/admin/terminals"
+                detail="Terminal key digests and activation remain operator-provisioned."
+                endpoint="Operator provisioned"
               />
               <div className="tapora-surface rounded-3xl p-6 space-y-2 text-xs">
                 <p className="font-bold text-sm">Observed Terminal Actors ({stats.terminalIds.length})</p>
@@ -345,31 +441,12 @@ function AdminConsole({ token }: { token: string }) {
             </div>
           )}
 
-          {/* SUBSCRIPTIONS */}
-          {tab === 'subscriptions' && (
-            <div className="space-y-4 animate-fade-up">
-              <ApiPendingBanner
-                title={t.admin.subscriptions}
-                detail="Merchant SaaS billing tiers and terminal quota enforcement require /api/v1/admin/subscriptions."
-                endpoint="GET / PATCH /api/v1/admin/subscriptions"
-              />
-              <EmptyState icon={<SparklesIcon size={24} />} title={t.admin.subscriptions} description={t.apiPending} />
-            </div>
-          )}
-
-          {/* SYSTEM SETTINGS */}
           {tab === 'settings' && (
-            <div className="space-y-4 animate-fade-up">
-              <ApiPendingBanner
-                title={t.admin.settings}
-                detail="Runtime rate limits (180 req/IP/min, 12 claims/min) and 5-minute handoff TTL are server-enforced in Pilot v1."
-                endpoint="GET / PUT /api/v1/admin/settings"
-              />
-              <div className="tapora-surface rounded-3xl p-6 space-y-2 text-sm text-[var(--text-secondary)]">
-                <p><strong>Handoff TTL:</strong> 5 minutes (DB clock enforced)</p>
-                <p><strong>Rate limits:</strong> 180 req/min/IP · 90 ingests · 45 handoffs · 12 claims</p>
-                <p><strong>Fiscal Mode:</strong> Non-fiscal pilot boundary active</p>
-              </div>
+            <div className="tapora-surface rounded-3xl p-6 space-y-2 text-sm text-[var(--text-secondary)] animate-fade-up">
+              <p><strong>Handoff TTL:</strong> 5 minutes (PostgreSQL clock enforced)</p>
+              <p><strong>Rate limits:</strong> 180 req/IP/min · 90 ingests · 45 handoffs · 12 claims · 60 writes · 12 exports</p>
+              <p><strong>Health endpoints:</strong> <code>/livez</code> and <code>/healthz</code></p>
+              <p><strong>Fiscal Mode:</strong> Non-fiscal pilot boundary active</p>
             </div>
           )}
         </div>
@@ -384,7 +461,7 @@ createRoot(document.getElementById('root')!).render(
     wide
     hintEmail="admin@tapora.test"
     title="Super Admin console"
-    description="Review platform audit events, merchant activity, and pilot governance."
+    description="Review platform audit events, verify GTIN comparables, and monitor pilot governance."
   >
     {(session) => <AdminConsole token={session.access_token} />}
   </AuthWorkspace>,

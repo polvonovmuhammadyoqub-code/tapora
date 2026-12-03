@@ -1,19 +1,23 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Profile, StaffReceipt, TerminalInfo } from '@tapora/shared';
+import type {
+  BranchRow, BusinessAnalytics, CashierRow, Paged, Profile, StaffReceipt, TerminalInfo,
+} from '@tapora/shared';
 import { BarTrendChart, DonutChart } from '@tapora/shared/charts';
-import { downloadCsv, downloadReportPdf } from '@tapora/shared/export';
 import { useI18n } from '@tapora/shared/i18n';
 import {
-  ActivityIcon, BoxIcon, CardIcon, ChartIcon, DownloadIcon, GiftIcon, ReceiptIcon,
-  RefreshIcon, RefundIcon, SearchIcon, SendIcon, SettingsIcon, SparklesIcon, StoreIcon,
-  TagIcon, TerminalIcon, UsersIcon,
+  ActivityIcon, BoxIcon, ChartIcon, DownloadIcon, GiftIcon, ReceiptIcon, RefreshIcon,
+  RefundIcon, SearchIcon, SendIcon, SettingsIcon, StoreIcon, TagIcon, UsersIcon,
 } from '@tapora/shared/icons';
 import {
-  ApiPendingBanner, AuthWorkspace, EmptyState, NonFiscal, Notice, PageTitle,
-  SkeletonList, StatCard, useResource,
+  AuthWorkspace, EmptyState, NonFiscal, Notice, PageTitle, SkeletonList, StatCard,
+  downloadAuthenticatedFile, errorText, todayTashkentDate, useResource,
 } from '@tapora/shared/ui';
 import '@tapora/shared/theme.css';
+import {
+  ActivitySection, BranchesCashiersSection, CatalogSection, IntegrationsBoundarySection,
+  InventorySection, LoyaltyOffersSection, RefundsSection, TelegramSection,
+} from './MerchantSections';
 
 type MerchantTab =
   | 'overview'
@@ -24,19 +28,22 @@ type MerchantTab =
   | 'refunds'
   | 'loyalty'
   | 'telegram'
-  | 'ai'
+  | 'activity'
   | 'integrations';
 
-type Period = 'daily' | 'weekly' | 'monthly' | 'yearly';
+type Period = 'day' | 'week' | 'month' | 'year';
 
 function MerchantConsole({ token }: { token: string }) {
-  const { t, money, dateTime, shortDate } = useI18n();
+  const { t, money, moneyBig, dateTime } = useI18n();
   const [tab, setTab] = useState<MerchantTab>('overview');
-  const [period, setPeriod] = useState<Period>('monthly');
+  const [period, setPeriod] = useState<Period>('month');
+  const [anchorDate, setAnchorDate] = useState(() => todayTashkentDate());
+  const [storeFilter, setStoreFilter] = useState('');
+  const [cashierFilter, setCashierFilter] = useState('');
   const [selection, setSelection] = useState('');
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState('');
-  const [claimFilter, setClaimFilter] = useState<'all' | 'claimed' | 'unclaimed'>('all');
+  const [exportErr, setExportErr] = useState('');
 
   const { data: profile, error: profileError } = useResource<Profile>('/me', token, revision);
   const { data: terminals } = useResource<TerminalInfo[]>('/terminals', token, revision);
@@ -48,8 +55,27 @@ function MerchantConsole({ token }: { token: string }) {
   const merchantId = selection || merchants[0]?.merchantId || '';
   const activeMerchant = merchants.find((m) => m.merchantId === merchantId);
 
+  const analyticsParams = new URLSearchParams({ period, date: anchorDate });
+  if (storeFilter) analyticsParams.set('storeId', storeFilter);
+  if (cashierFilter) analyticsParams.set('cashierId', cashierFilter);
+
+  const { data: analytics, error: analyticsErr } = useResource<BusinessAnalytics>(
+    merchantId ? `/business/${merchantId}/analytics?${analyticsParams.toString()}` : null,
+    token,
+    revision,
+  );
   const { data: receipts, error: receiptsError } = useResource<StaffReceipt[]>(
     merchantId ? `/merchants/${merchantId}/receipts` : null,
+    token,
+    revision,
+  );
+  const { data: branches } = useResource<Paged<BranchRow>>(
+    merchantId ? `/business/${merchantId}/branches?page=1&limit=99` : null,
+    token,
+    revision,
+  );
+  const { data: cashiers } = useResource<Paged<CashierRow>>(
+    merchantId ? `/business/${merchantId}/cashiers?page=1&limit=99` : null,
     token,
     revision,
   );
@@ -59,106 +85,30 @@ function MerchantConsole({ token }: { token: string }) {
     [terminals, merchantId],
   );
 
-  const periodReceipts = useMemo(() => {
-    const list = receipts ?? [];
-    const now = Date.now();
-    const maxAgeDays = period === 'daily' ? 1 : period === 'weekly' ? 7 : period === 'monthly' ? 30 : 365;
-    return list.filter((r) => now - Date.parse(r.occurredAt) <= maxAgeDays * 86_400_000);
-  }, [receipts, period]);
-
   const filteredTransactions = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (receipts ?? []).filter((r) => {
-      if (claimFilter === 'claimed' && !r.isClaimed) return false;
-      if (claimFilter === 'unclaimed' && r.isClaimed) return false;
-      if (!q) return true;
-      return (
-        r.externalSaleId.toLowerCase().includes(q) ||
-        r.storeName.toLowerCase().includes(q) ||
-        r.terminalId.toLowerCase().includes(q)
-      );
-    });
-  }, [receipts, search, claimFilter]);
-
-  const totalRevenueTiyin = useMemo(
-    () => periodReceipts.reduce((acc, r) => acc + r.totalTiyin, 0),
-    [periodReceipts],
-  );
-  const claimedCount = useMemo(
-    () => periodReceipts.filter((r) => r.isClaimed).length,
-    [periodReceipts],
-  );
-  const avgValueTiyin = periodReceipts.length > 0 ? Math.round(totalRevenueTiyin / periodReceipts.length) : 0;
-  const claimRatePct = periodReceipts.length > 0 ? Math.round((claimedCount / periodReceipts.length) * 100) : 0;
-
-  const revenueSeries = useMemo(() => {
-    const buckets = new Map<string, number>();
-    for (const r of [...periodReceipts].reverse()) {
-      const label = shortDate(r.occurredAt);
-      buckets.set(label, (buckets.get(label) ?? 0) + r.totalTiyin);
-    }
-    return Array.from(buckets.entries()).slice(-12).map(([label, value]) => ({ label, value }));
-  }, [periodReceipts, shortDate]);
-
-  const uniqueStores = useMemo(() => {
-    const map = new Map<string, { name: string; terminals: TerminalInfo[] }>();
-    for (const term of merchantTerminals) {
-      const bucket = map.get(term.storeName) ?? { name: term.storeName, terminals: [] };
-      bucket.terminals.push(term);
-      map.set(term.storeName, bucket);
-    }
-    return Array.from(map.values());
-  }, [merchantTerminals]);
+    return (receipts ?? []).filter((r) =>
+      !q || r.externalSaleId.toLowerCase().includes(q) || r.storeName.toLowerCase().includes(q),
+    );
+  }, [receipts, search]);
 
   if (profileError) return <Notice error>{profileError}</Notice>;
   if (!profile) return <SkeletonList rows={4} />;
   if (!merchantId) {
-    return (
-      <EmptyState
-        icon={<StoreIcon size={26} />}
-        title={t.workspaces.merchant}
-        description={t.merchant.noAccess}
-      />
-    );
+    return <EmptyState icon={<StoreIcon size={26} />} title={t.workspaces.merchant} description={t.merchant.noAccess} />;
   }
 
-  function exportExcelCsv() {
-    downloadCsv(
-      `tapora-merchant-${merchantId.slice(0, 8)}`,
-      ['ExternalSaleID', 'Store', 'TerminalID', 'OccurredAt', 'Claimed', 'TotalUZS', 'NonFiscal'],
-      filteredTransactions.map((r) => [
-        r.externalSaleId,
-        r.storeName,
-        r.terminalId,
-        r.occurredAt,
-        r.isClaimed,
-        r.totalTiyin / 100,
-        true,
-      ]),
-    );
-  }
-
-  function exportPdfReport() {
-    downloadReportPdf({
-      filename: `tapora-merchant-${merchantId.slice(0, 8)}.pdf`,
-      title: activeMerchant?.merchantName ?? 'Merchant Report',
-      subtitle: `${period.toUpperCase()} · ${filteredTransactions.length} receipts`,
-      badge: t.nonFiscal,
-      kpis: [
-        { label: t.merchant.revenue, value: money(totalRevenueTiyin) },
-        { label: t.merchant.receiptsCount, value: String(periodReceipts.length) },
-        { label: t.merchant.avgCheck, value: money(avgValueTiyin) },
-        { label: t.merchant.claimRate, value: `${claimRatePct}%` },
-      ],
-      columns: ['Sale ID', 'Store', 'Date', 'Status', 'Total'],
-      rows: filteredTransactions.map((r) => [
-        r.externalSaleId,
-        r.storeName,
-        dateTime(r.occurredAt),
-        r.isClaimed ? t.merchant.claimed : t.merchant.unclaimed,
-        money(r.totalTiyin),
-      ]),
-    });
+  async function downloadServerReport(format: 'pdf' | 'xlsx') {
+    setExportErr('');
+    try {
+      await downloadAuthenticatedFile(
+        `/business/${merchantId}/reports/sales?${analyticsParams.toString()}&format=${format}`,
+        token,
+        `tapora-sales-${anchorDate}.${format}`,
+      );
+    } catch (failure) {
+      setExportErr(errorText(failure));
+    }
   }
 
   const navItems: Array<{ id: MerchantTab; label: string; icon: ReactNode }> = [
@@ -170,9 +120,11 @@ function MerchantConsole({ token }: { token: string }) {
     { id: 'refunds', label: t.merchant.refunds, icon: <RefundIcon size={16} /> },
     { id: 'loyalty', label: t.merchant.loyalty, icon: <GiftIcon size={16} /> },
     { id: 'telegram', label: t.merchant.telegram, icon: <SendIcon size={16} /> },
-    { id: 'ai', label: t.merchant.ai, icon: <SparklesIcon size={16} /> },
+    { id: 'activity', label: t.merchant.activity, icon: <ActivityIcon size={16} /> },
     { id: 'integrations', label: t.merchant.integrations, icon: <SettingsIcon size={16} /> },
   ];
+
+  const methodColors = ['#0E6B4B', '#1FB881', '#2B6CB0', '#D69E2E', '#805AD5', '#6C7F79'];
 
   return (
     <div className="space-y-6">
@@ -184,13 +136,11 @@ function MerchantConsole({ token }: { token: string }) {
             <select
               className="tapora-input w-auto min-w-[180px]"
               value={merchantId}
-              onChange={(e) => setSelection(e.target.value)}
+              onChange={(e) => { setSelection(e.target.value); setStoreFilter(''); setCashierFilter(''); }}
               aria-label={t.merchant.selectMerchant}
             >
               {merchants.map((m) => (
-                <option key={m.merchantId} value={m.merchantId}>
-                  {m.merchantName} ({m.role})
-                </option>
+                <option key={m.merchantId} value={m.merchantId}>{m.merchantName} ({m.role})</option>
               ))}
             </select>
             <button type="button" onClick={() => setRevision((v) => v + 1)} className="tapora-btn-secondary text-xs">
@@ -242,291 +192,175 @@ function MerchantConsole({ token }: { token: string }) {
 
         <div className="min-w-0 space-y-6">
           {receiptsError && <Notice error>{receiptsError}</Notice>}
+          {analyticsErr && <Notice error>{analyticsErr}</Notice>}
+          {exportErr && <Notice error>{exportErr}</Notice>}
 
           {/* OVERVIEW */}
           {tab === 'overview' && (
             <div className="space-y-6 animate-fade-up">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex rounded-full border border-[var(--border-color)] bg-[var(--bg-surface)] p-1">
-                  {(['daily', 'weekly', 'monthly', 'yearly'] as Period[]).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setPeriod(p)}
-                      className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                        period === p ? 'bg-[var(--emerald)] text-white dark:text-[#071912]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {t.merchant[p]}
-                    </button>
-                  ))}
+              <div className="tapora-surface flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-full border border-[var(--border-color)] bg-[var(--bg-subtle)] p-1">
+                    {(
+                      [
+                        ['day', t.merchant.daily],
+                        ['week', t.merchant.weekly],
+                        ['month', t.merchant.monthly],
+                        ['year', t.merchant.yearly],
+                      ] as const
+                    ).map(([p, label]) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setPeriod(p)}
+                        className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                          period === p ? 'bg-[var(--emerald)] text-white dark:text-[#071912]' : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <input type="date" className="tapora-input w-auto py-1.5 text-xs" value={anchorDate} onChange={(e) => setAnchorDate(e.target.value)} />
+                  <select className="tapora-input w-auto py-1.5 text-xs" value={storeFilter} onChange={(e) => setStoreFilter(e.target.value)}>
+                    <option value="">All branches</option>
+                    {(branches?.items ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                  <select className="tapora-input w-auto py-1.5 text-xs" value={cashierFilter} onChange={(e) => setCashierFilter(e.target.value)}>
+                    <option value="">All cashiers</option>
+                    {(cashiers?.items ?? []).map((c) => <option key={c.userId} value={c.userId}>{c.userId.slice(0, 8)}…</option>)}
+                  </select>
                 </div>
+
                 <div className="flex gap-2">
-                  <button type="button" onClick={exportExcelCsv} disabled={!receipts?.length} className="tapora-btn-secondary text-xs">
+                  <button type="button" onClick={() => void downloadServerReport('xlsx')} className="tapora-btn-secondary text-xs">
                     <DownloadIcon size={14} />
-                    <span>{t.downloadCsv}</span>
+                    <span>{t.downloadXlsx}</span>
                   </button>
-                  <button type="button" onClick={exportPdfReport} disabled={!receipts?.length} className="tapora-btn-primary text-xs">
+                  <button type="button" onClick={() => void downloadServerReport('pdf')} className="tapora-btn-primary text-xs">
                     <DownloadIcon size={14} />
                     <span>{t.downloadPdf}</span>
                   </button>
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard accent label={t.merchant.revenue} value={money(totalRevenueTiyin)} hint={`${periodReceipts.length} receipts`} icon={<ChartIcon size={18} />} />
-                <StatCard label={t.merchant.receiptsCount} value={String(periodReceipts.length)} hint={`${merchantTerminals.length} terminals`} icon={<ReceiptIcon size={18} />} />
-                <StatCard label={t.merchant.avgCheck} value={money(avgValueTiyin)} icon={<ActivityIcon size={18} />} />
-                <StatCard label={t.merchant.claimRate} value={`${claimRatePct}%`} hint={`${claimedCount} ${t.merchant.claimed.toLowerCase()}`} icon={<UsersIcon size={18} />} />
-              </div>
+              {!analytics && !analyticsErr && <SkeletonList rows={3} />}
 
-              <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-                <div className="tapora-surface rounded-3xl p-6 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold">{t.merchant.revenue}</h2>
-                    <NonFiscal compact />
+              {analytics && (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <StatCard accent label={t.merchant.netSales} value={moneyBig(analytics.netSalesTiyin)} hint={`${analytics.startDate} → ${analytics.endDateExclusive}`} icon={<ChartIcon size={18} />} />
+                    <StatCard label={t.merchant.revenue} value={moneyBig(analytics.revenueTiyin)} hint={`${analytics.transactionCount} sales`} icon={<ReceiptIcon size={18} />} />
+                    <StatCard label={t.merchant.avgCheck} value={moneyBig(analytics.averageReceiptTiyin)} hint={`${analytics.refundCount} refunds`} icon={<UsersIcon size={18} />} />
+                    <StatCard label={t.merchant.refundsTotal} value={moneyBig(analytics.refundTiyin)} icon={<RefundIcon size={18} />} />
                   </div>
-                  <BarTrendChart data={revenueSeries} formatValue={money} emptyLabel="No receipts in period" />
-                </div>
 
-                <div className="tapora-surface rounded-3xl p-6 space-y-4">
-                  <h2 className="text-lg font-bold">{t.merchant.claimRate}</h2>
-                  <DonutChart
-                    slices={[
-                      { label: t.merchant.claimed, value: claimedCount, color: '#0E6B4B' },
-                      { label: t.merchant.unclaimed, value: Math.max(0, periodReceipts.length - claimedCount), color: '#C9F27B' },
-                    ]}
-                    centerLabel={t.merchant.receiptsCount}
-                    centerValue={String(periodReceipts.length)}
-                    formatValue={(v) => String(v)}
-                  />
-                </div>
-              </div>
+                  <div className="grid gap-6 xl:grid-cols-2">
+                    <div className="tapora-surface rounded-3xl p-6 space-y-4">
+                      <h3 className="text-base font-bold">Payment Methods</h3>
+                      <DonutChart
+                        slices={analytics.paymentMethods.map((m, i) => ({
+                          label: m.paymentMethod,
+                          value: Math.max(0, Number(BigInt(m.netSalesTiyin))),
+                          color: methodColors[i % methodColors.length] ?? '#0E6B4B',
+                        }))}
+                        centerLabel={t.merchant.netSales}
+                        centerValue={moneyBig(analytics.netSalesTiyin)}
+                        formatValue={(v) => moneyBig(v)}
+                      />
+                    </div>
 
-              {/* Cash vs Card Payment Statistics (honest API boundary) */}
-              <div className="tapora-surface rounded-3xl p-6 space-y-4">
-                <div className="flex items-center gap-2">
-                  <CardIcon size={18} className="text-[var(--emerald)]" />
-                  <h2 className="text-lg font-bold">Cash &amp; Card Payment Breakdown</h2>
-                </div>
-                <ApiPendingBanner
-                  title="Payment method split requires ReceiptInput.paymentMethod"
-                  detail={`Total recorded revenue is ${money(totalRevenueTiyin)}. Pilot v1 ingestion omits payment method metadata; cash vs Uzcard/Humo/Visa split will activate once the POS adapter schema extension ships.`}
-                  endpoint="GET /api/v1/merchants/:merchantId/analytics"
-                />
-              </div>
-            </div>
-          )}
+                    <div className="tapora-surface rounded-3xl p-6 space-y-4">
+                      <h3 className="text-base font-bold">Top Products</h3>
+                      <BarTrendChart
+                        data={analytics.products.slice(0, 8).map((p) => ({
+                          label: p.name,
+                          value: Number(BigInt(p.revenueTiyin)),
+                        }))}
+                        formatValue={(v) => moneyBig(v)}
+                        emptyLabel="No product sales in period"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
-          {/* TRANSACTIONS & EXCEL/PDF EXPORTS */}
-          {tab === 'transactions' && (
-            <div className="space-y-4 animate-fade-up">
-              <div className="tapora-surface rounded-3xl p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* Preserved Recent receipts card for Phase 1-3 E2E parity + quick view */}
+              <section className="tapora-surface rounded-3xl p-6 space-y-4">
+                <div className="flex items-center justify-between">
                   <h2 className="text-lg font-bold">{t.merchant.transactions}</h2>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={exportExcelCsv} disabled={filteredTransactions.length === 0} className="tapora-btn-secondary text-xs">
-                      <DownloadIcon size={14} />
-                      <span>{t.downloadCsv}</span>
-                    </button>
-                    <button type="button" onClick={exportPdfReport} disabled={filteredTransactions.length === 0} className="tapora-btn-primary text-xs">
-                      <DownloadIcon size={14} />
-                      <span>{t.downloadPdf}</span>
-                    </button>
-                  </div>
+                  <NonFiscal />
                 </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="relative">
-                    <SearchIcon size={15} className="pointer-events-none absolute top-3 left-3.5 text-[var(--text-muted)]" />
-                    <input
-                      className="tapora-input pl-9"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder={`${t.search} (sale ID, store)…`}
-                    />
-                  </div>
-                  <select className="tapora-input" value={claimFilter} onChange={(e) => setClaimFilter(e.target.value as 'all' | 'claimed' | 'unclaimed')}>
-                    <option value="all">{t.all}</option>
-                    <option value="claimed">{t.merchant.claimed}</option>
-                    <option value="unclaimed">{t.merchant.unclaimed}</option>
-                  </select>
-                </div>
-
-                {!receipts ? (
-                  <SkeletonList rows={4} />
-                ) : filteredTransactions.length === 0 ? (
-                  <EmptyState icon={<ReceiptIcon size={24} />} title={t.merchant.transactions} description="No matching receipts found." />
+                {!receipts ? <SkeletonList rows={2} /> : receipts.length === 0 ? (
+                  <Notice>No receipts yet.</Notice>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="border-b border-[var(--border-color)] text-xs text-[var(--text-muted)]">
-                        <tr>
-                          <th className="py-3 pr-3 font-semibold">Sale ID</th>
-                          <th className="py-3 pr-3 font-semibold">Branch</th>
-                          <th className="py-3 pr-3 font-semibold">Date (UZT)</th>
-                          <th className="py-3 pr-3 font-semibold">Status</th>
-                          <th className="py-3 text-right font-semibold">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border-color)]">
-                        {filteredTransactions.map((r) => (
-                          <tr key={r.id}>
-                            <td className="py-3 pr-3 font-mono text-xs font-semibold">{r.externalSaleId}</td>
-                            <td className="py-3 pr-3 text-xs text-[var(--text-secondary)]">{r.storeName}</td>
-                            <td className="py-3 pr-3 text-xs text-[var(--text-muted)]">{dateTime(r.occurredAt)}</td>
-                            <td className="py-3 pr-3">
-                              <span
-                                className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                                  r.isClaimed
-                                    ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
-                                    : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
-                                }`}
-                              >
-                                {r.isClaimed ? t.merchant.claimed : t.merchant.unclaimed}
-                              </span>
-                            </td>
-                            <td className="tabular-nums py-3 text-right font-bold">{money(r.totalTiyin)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* TOP PRODUCTS */}
-          {tab === 'products' && (
-            <div className="space-y-4 animate-fade-up">
-              <ApiPendingBanner
-                title={t.merchant.products}
-                detail="Staff receipt summaries omit line items in Pilot v1. SKU-level sales aggregation requires the merchant analytics rollup endpoint."
-                endpoint="GET /api/v1/merchants/:merchantId/analytics/top-products"
-              />
-              <EmptyState icon={<TagIcon size={24} />} title={t.merchant.products} description={t.apiPending} />
-            </div>
-          )}
-
-          {/* STORES, TERMINALS & CASHIERS */}
-          {tab === 'branches' && (
-            <div className="space-y-5 animate-fade-up">
-              <div className="tapora-surface rounded-3xl p-6 space-y-4">
-                <h2 className="text-lg font-bold">{t.merchant.branches}</h2>
-                {uniqueStores.length === 0 ? (
-                  <p className="text-sm text-[var(--text-muted)]">No active terminals assigned.</p>
-                ) : (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {uniqueStores.map((store) => (
-                      <div key={store.name} className="tapora-subtle rounded-2xl p-4 space-y-2">
-                        <div className="flex items-center gap-2 font-bold">
-                          <StoreIcon size={16} className="text-[var(--emerald)]" />
-                          <span>{store.name}</span>
+                  <ul className="divide-y divide-[var(--border-color)]">
+                    {receipts.slice(0, 10).map((r) => (
+                      <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                        <div className="min-w-0 break-all">
+                          <strong className="font-mono text-sm">{r.externalSaleId}</strong>
+                          <p className="text-xs text-[var(--text-muted)]">{r.storeName} · {dateTime(r.occurredAt)}</p>
                         </div>
-                        <ul className="space-y-1 text-xs text-[var(--text-secondary)]">
-                          {store.terminals.map((term) => (
-                            <li key={term.id} className="flex items-center gap-2 font-mono">
-                              <TerminalIcon size={13} />
-                              <span>{term.name}</span>
-                              <span className="text-[var(--text-muted)]">({term.id.slice(0, 8)})</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
+                        <div className="flex items-center gap-3">
+                          <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                            {r.isClaimed ? t.merchant.claimed : t.merchant.unclaimed}
+                          </span>
+                          <NonFiscal />
+                          <strong className="tabular-nums text-sm">{money(r.totalTiyin)}</strong>
+                        </div>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
+              </section>
+            </div>
+          )}
+
+          {/* FULL TRANSACTIONS LIST */}
+          {tab === 'transactions' && (
+            <div className="tapora-surface rounded-3xl p-6 space-y-4 animate-fade-up">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-bold">{t.merchant.transactions}</h2>
+                <div className="relative w-full sm:w-72">
+                  <SearchIcon size={15} className="pointer-events-none absolute top-3 left-3.5 text-[var(--text-muted)]" />
+                  <input className="tapora-input pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`${t.search}…`} />
+                </div>
               </div>
-              <ApiPendingBanner
-                title="Self-serve Branch & Cashier Management"
-                detail="Store provisioning, terminal key rotation, and cashier staff invitations are operator-controlled in Pilot v1."
-                endpoint="GET / POST /api/v1/merchants/:merchantId/staff"
-              />
-            </div>
-          )}
-
-          {/* INVENTORY */}
-          {tab === 'inventory' && (
-            <div className="space-y-4 animate-fade-up">
-              <ApiPendingBanner
-                title={t.merchant.inventory}
-                detail="SKU stock tracking and barcode catalog management require the Merchant Inventory API."
-                endpoint="GET / POST /api/v1/merchants/:merchantId/inventory"
-              />
-              <EmptyState icon={<BoxIcon size={24} />} title={t.merchant.inventory} description={t.apiPending} />
-            </div>
-          )}
-
-          {/* REFUNDS */}
-          {tab === 'refunds' && (
-            <div className="space-y-4 animate-fade-up">
-              <ApiPendingBanner
-                title={t.merchant.refunds}
-                detail="TAPORA never initiates card/cash refunds directly. Refund records mirror verified fiscal POS returns via the Refunds API."
-                endpoint="POST /api/v1/merchants/:merchantId/refunds"
-              />
-              <EmptyState icon={<RefundIcon size={24} />} title={t.merchant.refunds} description={t.apiPending} />
-            </div>
-          )}
-
-          {/* LOYALTY */}
-          {tab === 'loyalty' && (
-            <div className="space-y-4 animate-fade-up">
-              <ApiPendingBanner
-                title={t.merchant.loyalty}
-                detail="Cashback percentages and tier rules require server-side ledger verification before activation."
-                endpoint="GET / PUT /api/v1/merchants/:merchantId/loyalty"
-              />
-              <EmptyState icon={<GiftIcon size={24} />} title={t.merchant.loyalty} description={t.apiPending} />
-            </div>
-          )}
-
-          {/* TELEGRAM REPORTING */}
-          {tab === 'telegram' && (
-            <div className="space-y-4 animate-fade-up">
-              <ApiPendingBanner
-                title={t.merchant.telegram}
-                detail="Automated shift summaries and anomaly alerts via Telegram Bot require encrypted bot-chat binding on the server."
-                endpoint="PUT /api/v1/merchants/:merchantId/integrations/telegram"
-              />
-              <EmptyState icon={<SendIcon size={24} />} title={t.merchant.telegram} description={t.apiPending} />
-            </div>
-          )}
-
-          {/* AI ANALYTICS */}
-          {tab === 'ai' && (
-            <div className="space-y-5 animate-fade-up">
-              <ApiPendingBanner
-                local
-                title={t.merchant.ai}
-                detail="Live heuristics below are computed directly from your real receipts; predictive forecasting requires the server AI endpoint."
-                endpoint="POST /api/v1/merchants/:merchantId/analytics/ai"
-              />
-              <div className="tapora-surface rounded-3xl p-6 space-y-3">
-                <h3 className="text-base font-bold">Observed Signals</h3>
-                <ul className="space-y-2 text-sm text-[var(--text-secondary)]">
-                  <li>• Claim adoption in current period: <strong>{claimRatePct}%</strong> ({claimedCount}/{periodReceipts.length}).</li>
-                  <li>• Average receipt basket: <strong className="tabular-nums">{money(avgValueTiyin)}</strong>.</li>
-                  <li>• Active terminals reporting: <strong>{merchantTerminals.length}</strong>.</li>
-                </ul>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-[var(--border-color)] text-xs text-[var(--text-muted)]">
+                    <tr>
+                      <th className="py-3 pr-3">Sale ID</th>
+                      <th className="py-3 pr-3">Branch</th>
+                      <th className="py-3 pr-3">Date (UZT)</th>
+                      <th className="py-3 pr-3">Status</th>
+                      <th className="py-3 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-color)]">
+                    {filteredTransactions.map((r) => (
+                      <tr key={r.id}>
+                        <td className="py-3 pr-3 font-mono text-xs font-semibold">{r.externalSaleId}</td>
+                        <td className="py-3 pr-3 text-xs">{r.storeName}</td>
+                        <td className="py-3 pr-3 text-xs text-[var(--text-muted)]">{dateTime(r.occurredAt)}</td>
+                        <td className="py-3 pr-3 text-xs font-semibold">{r.isClaimed ? t.merchant.claimed : t.merchant.unclaimed}</td>
+                        <td className="tabular-nums py-3 text-right font-bold">{money(r.totalTiyin)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
 
-          {/* INTEGRATIONS */}
-          {tab === 'integrations' && (
-            <div className="space-y-4 animate-fade-up">
-              <ApiPendingBanner
-                title={t.merchant.integrations}
-                detail="POS adapters (iiko, Poster, 1C, R-Keeper) and Soliq fiscal receipt reference linking require vendor integration endpoints."
-                endpoint="GET / PUT /api/v1/merchants/:merchantId/integrations"
-              />
-              <div className="tapora-surface rounded-3xl p-6 text-sm text-[var(--text-secondary)]">
-                <strong>Fiscal boundary:</strong> {t.nonFiscalHint}
-              </div>
-            </div>
-          )}
+          {tab === 'products' && <CatalogSection merchantId={merchantId} token={token} />}
+          {tab === 'branches' && <BranchesCashiersSection merchantId={merchantId} token={token} terminals={merchantTerminals} />}
+          {tab === 'inventory' && <InventorySection merchantId={merchantId} token={token} />}
+          {tab === 'refunds' && <RefundsSection merchantId={merchantId} token={token} receipts={receipts ?? []} />}
+          {tab === 'loyalty' && <LoyaltyOffersSection merchantId={merchantId} token={token} />}
+          {tab === 'telegram' && <TelegramSection merchantId={merchantId} token={token} />}
+          {tab === 'activity' && <ActivitySection merchantId={merchantId} token={token} />}
+          {tab === 'integrations' && <IntegrationsBoundarySection />}
         </div>
       </div>
     </div>
@@ -539,7 +373,7 @@ createRoot(document.getElementById('root')!).render(
     wide
     hintEmail="owner@tapora.test"
     title="Merchant dashboard"
-    description="Real-time non-fiscal sales analytics, exports, and branch operations."
+    description="Real-time non-fiscal analytics, catalog, branches, refunds, loyalty, and Telegram reports."
   >
     {(session) => <MerchantConsole token={session.access_token} />}
   </AuthWorkspace>,

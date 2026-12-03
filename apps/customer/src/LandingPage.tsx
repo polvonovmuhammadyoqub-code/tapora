@@ -318,7 +318,7 @@ export function LandingPage({
               { icon: <ChartIcon size={16} />, label: t.merchant.revenue },
               { icon: <TerminalIcon size={16} />, label: t.merchant.branches },
               { icon: <ReceiptIcon size={16} />, label: t.merchant.transactions },
-              { icon: <SparklesIcon size={16} />, label: t.merchant.ai },
+              { icon: <SparklesIcon size={16} />, label: t.merchant.telegram },
             ].map((feat) => (
               <div key={feat.label} className="tapora-subtle flex items-center gap-2.5 rounded-2xl px-4 py-3 text-sm font-semibold">
                 <span className="text-[var(--emerald)]">{feat.icon}</span>

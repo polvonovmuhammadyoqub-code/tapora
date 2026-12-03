@@ -3,11 +3,15 @@ import {
   createContext, useContext, useEffect, useState, type FormEvent, type ReactNode,
 } from 'react';
 import type { PublicConfig } from './index.js';
-import { LANG_LABELS, LanguageProvider, type Lang, formatDateLocale, formatMoneyLocale, useI18n } from './i18n.js';
-import { CheckIcon, CopyIcon, LogOutIcon, MoonIcon, ShieldIcon, SparklesIcon, SunIcon, WifiOffIcon } from './icons.js';
+import {
+  LANG_LABELS, LanguageProvider, type Lang, formatDateLocale, formatMoneyLocale, useI18n,
+} from './i18n.js';
+import {
+  CheckIcon, CopyIcon, LogOutIcon, MoonIcon, ShieldIcon, SparklesIcon, SunIcon, WifiOffIcon,
+} from './icons.js';
 
 export class RequestError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly code?: string) {
     super(message);
   }
 }
@@ -21,9 +25,70 @@ export async function request<T>(path: string, token?: string, options: RequestI
   const response = await fetch(`/api/v1${path}`, { ...options, headers, signal, cache: 'no-store' });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new RequestError(response.status, body?.error?.message ?? 'TAPORA could not complete the request.');
+    throw new RequestError(
+      response.status,
+      body?.error?.message ?? 'TAPORA could not complete the request.',
+      body?.error?.code,
+    );
   }
   return response.json() as Promise<T>;
+}
+
+export async function mutate<T>(
+  path: string,
+  token: string,
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  body?: unknown,
+  idempotencyKey = crypto.randomUUID(),
+): Promise<T> {
+  return request<T>(path, token, {
+    method,
+    headers: { 'Idempotency-Key': idempotencyKey },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  });
+}
+
+export async function downloadAuthenticatedFile(path: string, token: string, filename: string) {
+  const response = await fetch(`/api/v1${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new RequestError(
+      response.status,
+      body?.error?.message ?? 'File download failed.',
+      body?.error?.code,
+    );
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
+}
+
+export function todayTashkentDate(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tashkent',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const find = (type: string) => parts.find((p) => p.type === type)?.value ?? '01';
+  return `${find('year')}-${find('month')}-${find('day')}`;
+}
+
+export function addDaysYmd(ymd: string, deltaDays: number): string {
+  const dt = new Date(`${ymd}T00:00:00.000Z`);
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return dt.toISOString().slice(0, 10);
 }
 
 export const errorText = (error: unknown) =>
@@ -238,6 +303,7 @@ export function Shell({
               <button
                 type="button"
                 onClick={signOut}
+                aria-label={t.signOut}
                 className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--emerald)] hover:text-[var(--text-primary)]"
               >
                 <LogOutIcon size={14} />
@@ -348,6 +414,16 @@ export function NonFiscal({ compact = false }: { compact?: boolean }) {
     <span className="receipt-tag" title={t.nonFiscalHint}>
       <ShieldIcon size={12} />
       {compact ? t.nonFiscal.split(' ')[0] : t.nonFiscal}
+    </span>
+  );
+}
+
+export function SimulatedBadge({ label }: { label?: string }) {
+  const { t } = useI18n();
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-warn-soft)] px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+      <SparklesIcon size={11} />
+      {label ?? t.simulatedBadge}
     </span>
   );
 }

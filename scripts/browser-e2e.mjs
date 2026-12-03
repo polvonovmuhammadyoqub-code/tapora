@@ -21,7 +21,15 @@ const visible = (item) => item.waitFor({ state: 'visible', timeout: 12_000 });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const label = (page, name) => page.getByLabel(name, { exact: true });
 
+async function ensureEnglish(page) {
+  const lang = await page.evaluate(() => document.documentElement.lang);
+  if (lang !== 'en') {
+    await button(page, 'EN').click();
+  }
+}
+
 async function signIn(page, user) {
+  await ensureEnglish(page);
   await label(page, 'Email address').fill(`${user}@tapora.test`);
   await label(page, 'Password').fill(password);
   await button(page, 'Sign in').click();
@@ -67,6 +75,7 @@ async function checkNfc(cashier, customer) {
   const input = label(cashier, 'Pairing link');
   await visible(input);
   await customer.goto(origin + '/pair');
+  await ensureEnglish(customer);
   const code = label(customer, 'Pairing code or link');
   await visible(code);
   assert.equal(await customer.getByText('Non bread', { exact: true }).count(), 0);
@@ -102,6 +111,7 @@ async function merchantAnalytics(context) {
 async function syncOffline(context) {
   const page = await context.newPage();
   await page.goto(origin + '/agent/');
+  await ensureEnglish(page);
   async function connect() {
     await label(page, 'Terminal credential').fill(terminalKey);
     await button(page, 'Connect terminal').click();
@@ -113,6 +123,7 @@ async function syncOffline(context) {
   await visible(page.getByText('Queued', { exact: true }));
   await context.setOffline(false);
   await page.reload();
+  await ensureEnglish(page);
   await connect();
   await visible(page.getByText('Queued', { exact: true }));
   const ingestPath = '**/api/v1/receipts/ingest';
@@ -159,6 +170,7 @@ try {
   try {
     const cashier = await context.newPage();
     await cashier.goto(origin + '/cashier/');
+    assert.equal(await cashier.evaluate(() => document.documentElement.lang), 'uz');
     await signIn(cashier, 'cashier');
     const customer = await receiptWallet(context, cashier);
     console.log('PASS mobile QR sale, claim, wallet and receipt PDF');

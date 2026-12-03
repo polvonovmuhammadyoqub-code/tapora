@@ -1,6 +1,7 @@
 import type { ClaimChannel, ReceiptInput } from './validation.js';
 
 export type { ClaimChannel, ReceiptInput } from './validation.js';
+export * from './phase2.js';
 export const claimTokenPattern = /^[A-Za-z0-9_-]{43}$/;
 
 export type StaffRole = 'OWNER' | 'MANAGER' | 'CASHIER';

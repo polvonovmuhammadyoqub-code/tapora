@@ -33,7 +33,7 @@ createRoot(document.getElementById('root')!).render(
       channel ? (
         <ClaimView accessToken={session.access_token} channel={channel} suppliedToken={suppliedToken} />
       ) : detailId ? (
-        <ReceiptDetailView accessToken={session.access_token} id={detailId} userId={session.user.id} />
+        <ReceiptDetailView accessToken={session.access_token} id={detailId} />
       ) : (
         <CustomerDashboard accessToken={session.access_token} userId={session.user.id} />
       )

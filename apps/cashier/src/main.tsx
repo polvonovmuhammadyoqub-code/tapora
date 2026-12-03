@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   simulatedSale,
-  type ClaimChannel, type Handoff, type IngestionResult, type ReceiptInput, type TerminalInfo,
+  type ClaimChannel, type Handoff, type IngestionResult, type Paged, type PaymentMethod,
+  type ProductRow, type Profile, type ReceiptInput, type TerminalInfo,
 } from '@tapora/shared';
 import { receiptInput } from '@tapora/shared/validation';
 import { useI18n } from '@tapora/shared/i18n';
@@ -20,6 +21,7 @@ interface CartLine {
   name: string;
   quantity: number;
   unitPriceTiyin: number;
+  productId?: string;
 }
 
 interface SessionSale {
@@ -27,7 +29,7 @@ interface SessionSale {
   externalSaleId: string;
   totalTiyin: number;
   occurredAt: string;
-  paymentLabel: string;
+  paymentMethod: PaymentMethod;
   itemCount: number;
 }
 
@@ -38,7 +40,7 @@ interface OfflineEntry {
   blockedReason?: string;
 }
 
-const CATALOG: Array<{ name: string; unitPriceTiyin: number; category: string }> = [
+const QUICK_CATALOG: Array<{ name: string; unitPriceTiyin: number; category: string }> = [
   { name: 'Non bread', unitPriceTiyin: 650_000, category: 'Bakery' },
   { name: 'Green tea', unitPriceTiyin: 2_500_000, category: 'Drinks' },
   { name: 'Fresh milk 1L', unitPriceTiyin: 1_400_000, category: 'Dairy' },
@@ -47,11 +49,9 @@ const CATALOG: Array<{ name: string; unitPriceTiyin: number; category: string }>
   { name: 'Espresso', unitPriceTiyin: 2_200_000, category: 'Cafe' },
   { name: 'Olive oil 500ml', unitPriceTiyin: 7_800_000, category: 'Pantry' },
   { name: 'Mountain honey 250g', unitPriceTiyin: 6_500_000, category: 'Pantry' },
-  { name: 'Dark chocolate', unitPriceTiyin: 3_400_000, category: 'Snacks' },
-  { name: 'Plov spice mix', unitPriceTiyin: 1_900_000, category: 'Pantry' },
 ];
 
-const PAYMENT_OPTIONS = ['Cash', 'Uzcard', 'Humo', 'Visa / MC'] as const;
+const PAYMENT_OPTIONS: PaymentMethod[] = ['CASH', 'CARD', 'TRANSFER', 'WALLET', 'OTHER', 'UNKNOWN'];
 
 async function openCashierDb() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -95,9 +95,22 @@ function CashierPos({ token }: { token: string }) {
   const { t, money, dateTime } = useI18n();
   const online = useOnlineStatus();
   const { data: terminals, error: terminalError } = useResource<TerminalInfo[]>('/terminals', token);
+  const { data: profile } = useResource<Profile>('/me', token);
 
   const [selectedTerminal, setSelectedTerminal] = useState('');
-  const terminalId = selectedTerminal || terminals?.[0]?.id || '';
+  const activeTerminal = terminals?.find((term) => term.id === selectedTerminal) ?? terminals?.[0];
+  const terminalId = activeTerminal?.id ?? '';
+
+  const canReadMerchantCatalog = Boolean(
+    activeTerminal &&
+      profile?.memberships.some(
+        (m) => m.merchantId === activeTerminal.merchantId && (m.role === 'OWNER' || m.role === 'MANAGER'),
+      ),
+  );
+  const { data: merchantProducts } = useResource<Paged<ProductRow>>(
+    canReadMerchantCatalog && activeTerminal ? `/business/${activeTerminal.merchantId}/products?page=1&limit=50` : null,
+    token,
+  );
 
   const [catalogSearch, setCatalogSearch] = useState('');
   const [cart, setCart] = useState<CartLine[]>([
@@ -107,7 +120,7 @@ function CashierPos({ token }: { token: string }) {
   const [customName, setCustomName] = useState('');
   const [customQty, setCustomQty] = useState('1');
   const [customPriceUzs, setCustomPriceUzs] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<string>('Cash');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CARD');
 
   const [pending, setPending] = useState<{ key: string; sale: ReceiptInput }>();
   const [activeReceipt, setActiveReceipt] = useState<{ id: string; externalSaleId: string; totalTiyin: number }>();
@@ -128,23 +141,32 @@ function CashierPos({ token }: { token: string }) {
     return () => { active = false; };
   }, [terminalId]);
 
-  const filteredCatalog = useMemo(() => {
-    const q = catalogSearch.trim().toLowerCase();
-    return q ? CATALOG.filter((c) => c.name.toLowerCase().includes(q) || c.category.toLowerCase().includes(q)) : CATALOG;
-  }, [catalogSearch]);
+  const catalogItems = useMemo(() => {
+    const fromMerchant = (merchantProducts?.items ?? [])
+      .filter((p) => p.active)
+      .map((p) => ({ name: p.name, unitPriceTiyin: p.listPriceTiyin, category: p.sku, productId: p.id }));
+    const combined = [
+      ...fromMerchant,
+      ...QUICK_CATALOG.map((q) => ({ ...q, productId: undefined as string | undefined })),
+    ];
+    const search = catalogSearch.trim().toLowerCase();
+    return search
+      ? combined.filter((c) => c.name.toLowerCase().includes(search) || c.category.toLowerCase().includes(search))
+      : combined;
+  }, [merchantProducts, catalogSearch]);
 
   const cartTotalTiyin = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity * item.unitPriceTiyin, 0),
     [cart],
   );
 
-  function addCatalogItem(name: string, unitPriceTiyin: number, qty = 1) {
+  function addCatalogItem(name: string, unitPriceTiyin: number, qty = 1, productId?: string) {
     setCart((prev) => {
-      const idx = prev.findIndex((x) => x.name === name && x.unitPriceTiyin === unitPriceTiyin);
+      const idx = prev.findIndex((x) => x.name === name && x.unitPriceTiyin === unitPriceTiyin && x.productId === productId);
       if (idx >= 0) {
         return prev.map((x, i) => (i === idx ? { ...x, quantity: Math.min(10_000, x.quantity + qty) } : x));
       }
-      return [...prev, { name, quantity: qty, unitPriceTiyin }];
+      return [...prev, { name, quantity: qty, unitPriceTiyin, ...(productId && { productId }) }];
     });
   }
 
@@ -173,24 +195,26 @@ function CashierPos({ token }: { token: string }) {
       externalSaleId: `pos-${key.slice(0, 18)}`,
       occurredAt: new Date().toISOString(),
       currency: 'UZS',
+      paymentMethod,
       totalTiyin: cartTotalTiyin,
       items: cart.map((item) => ({
         name: item.name,
         quantity: item.quantity,
         unitPriceTiyin: item.unitPriceTiyin,
+        ...(item.productId && { productId: item.productId }),
       })),
     };
     return receiptInput.parse(candidate);
   }
 
-  async function completeSale() {
-    if (!terminalId || cart.length === 0) return;
+  async function ingestSale(overrideSale?: ReceiptInput, overrideKey?: string) {
+    if (!terminalId) return;
     setError('');
     setStatusMsg('');
-    const key = pending?.key ?? crypto.randomUUID();
+    const key = overrideKey ?? pending?.key ?? crypto.randomUUID();
     let sale: ReceiptInput;
     try {
-      sale = pending?.sale ?? buildSalePayload(key);
+      sale = overrideSale ?? pending?.sale ?? buildSalePayload(key);
     } catch (failure) {
       setError(errorText(failure));
       return;
@@ -212,7 +236,7 @@ function CashierPos({ token }: { token: string }) {
           externalSaleId: entry.sale.externalSaleId,
           totalTiyin: entry.sale.totalTiyin,
           occurredAt: entry.sale.occurredAt,
-          paymentLabel: paymentMethod,
+          paymentMethod: entry.sale.paymentMethod ?? paymentMethod,
           itemCount: entry.sale.items.length,
         },
         ...prev,
@@ -224,6 +248,13 @@ function CashierPos({ token }: { token: string }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function recordSimulatedPreset() {
+    if (!terminalId) return;
+    const key = pending?.key ?? crypto.randomUUID();
+    const preset = { ...simulatedSale(terminalId, key), paymentMethod };
+    await ingestSale(preset, key);
   }
 
   async function queueOfflineSale() {
@@ -268,7 +299,7 @@ function CashierPos({ token }: { token: string }) {
               externalSaleId: entry.sale.externalSaleId,
               totalTiyin: entry.sale.totalTiyin,
               occurredAt: entry.sale.occurredAt,
-              paymentLabel: 'Outbox Sync',
+              paymentMethod: entry.sale.paymentMethod ?? 'UNKNOWN',
               itemCount: entry.sale.items.length,
             },
             ...prev,
@@ -361,14 +392,11 @@ function CashierPos({ token }: { token: string }) {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      const sample = simulatedSale(terminalId, 'sample');
-                      setCart(sample.items);
-                    }}
-                    disabled={busy || !!pending}
+                    onClick={() => void recordSimulatedPreset()}
+                    disabled={busy}
                     className="tapora-btn-secondary text-xs"
                   >
-                    {t.cashier.loadSample}
+                    {t.cashier.recordSimulated}
                   </button>
                   <button
                     type="button"
@@ -381,11 +409,9 @@ function CashierPos({ token }: { token: string }) {
                 </div>
               </div>
 
-              {/* Product Search */}
+              {/* Catalog Search */}
               <div className="space-y-3 pt-1">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-muted)]">{t.cashier.catalog}</h2>
-                </div>
+                <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-muted)]">{t.cashier.catalog}</h2>
                 <div className="relative">
                   <SearchIcon size={15} className="pointer-events-none absolute top-3 left-3.5 text-[var(--text-muted)]" />
                   <input
@@ -396,17 +422,19 @@ function CashierPos({ token }: { token: string }) {
                   />
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {filteredCatalog.map((item) => (
+                  {catalogItems.map((item, idx) => (
                     <button
-                      key={item.name}
+                      key={`${item.name}-${item.productId ?? idx}`}
                       type="button"
                       disabled={busy || !!pending}
-                      onClick={() => addCatalogItem(item.name, item.unitPriceTiyin)}
+                      onClick={() => addCatalogItem(item.name, item.unitPriceTiyin, 1, item.productId)}
                       className="tapora-subtle flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left transition hover:border-[var(--emerald)]"
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold">{item.name}</p>
-                        <p className="text-[11px] text-[var(--text-muted)]">{item.category}</p>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          {item.category} {item.productId ? '· SKU' : ''}
+                        </p>
                       </div>
                       <span className="tabular-nums shrink-0 text-xs font-bold text-[var(--emerald)]">
                         {money(item.unitPriceTiyin)}
@@ -504,14 +532,13 @@ function CashierPos({ token }: { token: string }) {
                 </ul>
               )}
 
-              {/* Payment method display selector (non-fiscal, not processed) */}
+              {/* Payment method sent to POST /receipts/ingest */}
               <div className="space-y-2 border-t border-[var(--border-color)] pt-4">
                 <div className="flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
                     <CardIcon size={14} />
                     {t.cashier.paymentMethod}
                   </span>
-                  <span className="text-[11px] text-[var(--text-muted)]">v1 POS display only</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {PAYMENT_OPTIONS.map((opt) => (
@@ -544,7 +571,7 @@ function CashierPos({ token }: { token: string }) {
               <div className="flex flex-wrap gap-2.5">
                 <button
                   type="button"
-                  onClick={() => void completeSale()}
+                  onClick={() => void ingestSale()}
                   disabled={busy || cart.length === 0}
                   className="tapora-btn-primary flex-1"
                 >
@@ -625,15 +652,16 @@ function CashierPos({ token }: { token: string }) {
                         Expires {dateTime(handoff.expiresAt)} UZT
                       </p>
 
-                      <div className="space-y-2">
+                      <label className="block space-y-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+                        <span>{handoff.channel === 'QR' ? t.cashier.claimLinkLabel : t.cashier.pairLinkLabel}</span>
                         <input
                           className="tapora-input font-mono text-xs"
                           value={handoff.url}
                           readOnly
                           onFocus={(e) => e.currentTarget.select()}
                         />
-                        <CopyButton value={handoff.url} />
-                      </div>
+                      </label>
+                      <CopyButton value={handoff.url} />
                     </div>
                   )}
                 </>
@@ -684,7 +712,7 @@ function CashierPos({ token }: { token: string }) {
                       <div className="min-w-0">
                         <p className="truncate font-mono font-semibold">{item.externalSaleId}</p>
                         <p className="text-[11px] text-[var(--text-muted)]">
-                          {item.paymentLabel} · {item.itemCount} items
+                          {item.paymentMethod} · {item.itemCount} items
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
