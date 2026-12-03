@@ -1,5 +1,7 @@
 # TAPORA API v1
 
+The [Phase 2 API contract](api-phase2.md) covers business analytics, customer intelligence and receipt ingestion additions.
+
 All application endpoints use the `/api/v1` prefix. JSON writes send `Content-Type: application/json` and a bearer credential. Supabase Auth issues human access tokens, which TAPORA verifies with Supabase on each authenticated request. Agents use a separate credential bound to one terminal. API responses use `Cache-Control: no-store`.
 
 | Method and path | Access | Result |
@@ -15,7 +17,21 @@ All application endpoints use the `/api/v1` prefix. JSON writes send `Content-Ty
 | `GET /merchants/:merchantId/receipts` | Owner or manager for the named merchant | Up to 50 most recently ingested receipts and claim status |
 | `GET /admin/audit` | Platform administrator | Up to 50 recent receipt and handoff events across the pilot |
 
-The unauthenticated `GET /healthz` route checks the PostgreSQL connection.
+Both health routes are outside `/api/v1` and unauthenticated. `GET /livez` returns `200 {"status":"ok"}` when the process responds. `GET /healthz` returns the same response when PostgreSQL is reachable and the required schema and receipt permissions are present. Otherwise, it returns `503 {"status":"unavailable"}`. Every response carries a server-generated `X-Request-ID`.
+
+Phase 1 response shapes are listed below. UUIDs and UTC timestamps are strings. Monetary values use integer tiyin.
+
+| Endpoint | Response fields |
+| --- | --- |
+| `GET /config` | `{supabaseUrl,supabasePublishableKey}` |
+| `GET /me` | `{id,isAdmin,memberships:[{merchantId,merchantName,role}]}`; role is `OWNER`, `MANAGER` or `CASHIER` |
+| `GET /terminals` | Array of `{id,name,merchantId,merchantName,storeName}`, scoped by active terminal and branch and caller permissions |
+| `GET /receipts` | Array of `{id,merchantName,storeName,occurredAt,currency,isFiscal,totalTiyin}` |
+| `GET /receipts/:receiptId` | Receipt summary plus `items:[{position,name,quantity,unitPriceTiyin,lineTotalTiyin}]` |
+| `GET /merchants/:merchantId/receipts` | Array of receipt summaries plus `externalSaleId,terminalId,isClaimed` |
+| `GET /admin/audit` | Array of `{id,merchantId,merchantName,actorId,actorType,action,resourceId,createdAt}`. Actor type is `USER` or `TERMINAL`. Phase 1 actions are `RECEIPT_INGESTED`, `CLAIM_ISSUED`, and `RECEIPT_CLAIMED` |
+
+See [Antigravity integration examples](antigravity-integration.md) for sign-in, claims, wallet refresh and downloads.
 
 ## Record a sale
 

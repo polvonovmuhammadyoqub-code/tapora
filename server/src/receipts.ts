@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient } from './generated/prisma/client.js';
 import { type ClaimChannel, type Handoff, type ReceiptInput, type ReceiptSummary } from '@tapora/shared';
 import QRCode from 'qrcode';
-import { ApiError, digest, randomClaimToken, type Actor, type Human, writers } from './security.js';
+import { ApiError, digest, ensureUser, randomClaimToken, type Actor, type Human } from './security.js';
 
 const receiptLabels = {
   merchant: { select: { name: true } },
@@ -45,44 +45,80 @@ async function databaseTime(tx: Prisma.TransactionClient) {
   return row.at;
 }
 
+async function authorizedTerminal(tx: Prisma.TransactionClient, actor: Actor, terminalId: string) {
+  const terminals = await tx.$queryRaw<Array<{ id: string; merchantId: string; storeId: string }>>`
+    SELECT t.id, t."merchantId", t."storeId"
+    FROM "tapora"."Terminal" t JOIN "tapora"."Store" s ON (s.id, s."merchantId") = (t."storeId", t."merchantId")
+    WHERE t.id = ${terminalId}::uuid AND t.active AND s.active
+      AND (${actor.type} = 'USER' OR (t.id = ${actor.id}::uuid AND t."credentialHash" = ${actor.type === 'TERMINAL' ? actor.credentialHash : null}))
+    FOR SHARE OF t, s
+  `;
+  const terminal = terminals[0];
+  if (!terminal) notFound();
+  if (actor.type === 'USER') {
+    const rows = await tx.$queryRaw<Array<{ userId: string }>>`
+      SELECT "userId" FROM "tapora"."StaffMembership"
+      WHERE "merchantId" = ${terminal.merchantId}::uuid AND "userId" = ${actor.id}::uuid
+        AND ("storeId" IS NULL OR "storeId" = ${terminal.storeId}::uuid) FOR SHARE
+    `;
+    if (!rows.length) notFound();
+  }
+  return terminal;
+}
+
 export function createReceiptService(db: PrismaClient, appOrigin: string, onClaim: (userId: string) => void) {
   async function ingest(actor: Actor, input: ReceiptInput, idempotencyKey: string) {
     const occurredAt = new Date(input.occurredAt);
     if (occurredAt.getTime() > Date.now() + 5 * 60_000) {
       throw new ApiError(422, 'INVALID_INPUT', 'Sale time cannot be more than five minutes ahead.');
     }
-    if (actor.type === 'TERMINAL' && actor.id !== input.terminalId) notFound();
-    const terminal = await db.terminal.findFirst({
-      where: {
-        id: input.terminalId,
-        active: true,
-        ...(actor.type === 'TERMINAL'
-          ? {}
-          : { store: { merchant: { memberships: { some: { userId: actor.id, role: { in: writers } } } } } }),
-      },
-      select: { id: true, merchantId: true },
-    });
-    if (!terminal) notFound();
-
+    const paymentMethod = input.paymentMethod ?? 'UNKNOWN';
+    const productIds = [...new Set(input.items.flatMap((item) => item.productId ? [item.productId] : []))];
+    const extended = paymentMethod !== 'UNKNOWN' || productIds.length > 0;
     const requestHash = digest(JSON.stringify([
-      'v1', terminal.id, input.externalSaleId, occurredAt.toISOString(), input.currency, input.totalTiyin,
-      input.items.map((item) => [item.name, item.quantity, item.unitPriceTiyin]),
+      extended ? 'v2' : 'v1', input.terminalId, input.externalSaleId, occurredAt.toISOString(), input.currency, input.totalTiyin,
+      extended
+        ? input.items.map((item) => [item.name, item.quantity, item.unitPriceTiyin, item.productId ?? null])
+        : input.items.map((item) => [item.name, item.quantity, item.unitPriceTiyin]),
+      ...(extended ? [paymentMethod] : []),
     ]));
-    const identity = { terminalId: terminal.id, externalSaleId: input.externalSaleId, idempotencyKey };
+    const identity = { terminalId: input.terminalId, externalSaleId: input.externalSaleId, idempotencyKey };
+    const retryWhere = { terminalId_idempotencyKey: { terminalId: input.terminalId, idempotencyKey } };
+    function acknowledge(stored: { id: string; requestHash: string } | null) {
+      if (!stored || stored.requestHash !== requestHash) {
+        throw new ApiError(409, 'INGEST_CONFLICT', 'That terminal already used the sale ID or idempotency key.');
+      }
+      return { receiptId: stored.id, created: false, isFiscal: false as const };
+    }
     try {
-      const receipt = await db.$transaction(async (tx) => {
+      return await db.$transaction(async (tx) => {
+        const terminal = await authorizedTerminal(tx, actor, input.terminalId);
+        const stored = await tx.receipt.findUnique({ where: retryWhere, select: { id: true, requestHash: true } });
+        if (stored) return acknowledge(stored);
+        const products = productIds.length > 0 ? await tx.product.findMany({
+          where: { id: { in: productIds }, merchantId: terminal.merchantId },
+          select: { id: true, comparableId: true, sharePrices: true },
+        }) : [];
+        if (products.length !== productIds.length) notFound();
+        const verified = new Map(products.map((product) => [
+          product.id, product.sharePrices ? product.comparableId : null,
+        ]));
         const created = await tx.receipt.create({
           data: {
             ...identity,
             requestHash,
             occurredAt,
             merchantId: terminal.merchantId,
+            paymentMethod,
+            cashierId: actor.type === 'USER' ? actor.id : null,
             totalTiyin: BigInt(input.totalTiyin),
             items: {
               create: input.items.map((item, position) => ({
                 name: item.name,
                 quantity: item.quantity,
                 position,
+                productId: item.productId,
+                comparableId: item.productId ? verified.get(item.productId) : undefined,
                 unitPriceTiyin: BigInt(item.unitPriceTiyin),
                 lineTotalTiyin: BigInt(item.unitPriceTiyin * item.quantity),
               })),
@@ -91,19 +127,16 @@ export function createReceiptService(db: PrismaClient, appOrigin: string, onClai
           select: { id: true },
         });
         await tx.auditLog.create({ data: audit(terminal.merchantId, actor, 'RECEIPT_INGESTED', created.id) });
-        return created;
+        return { receiptId: created.id, created: true, isFiscal: false as const };
       });
-      return { receiptId: receipt.id, created: true, isFiscal: false as const };
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
-      const stored = await db.receipt.findUnique({
-        where: { terminalId_idempotencyKey: { terminalId: terminal.id, idempotencyKey } },
-        select: { id: true, requestHash: true },
+      return db.$transaction(async (tx) => {
+        await authorizedTerminal(tx, actor, input.terminalId);
+        return acknowledge(await tx.receipt.findUnique({
+          where: retryWhere, select: { id: true, requestHash: true },
+        }));
       });
-      if (!stored || stored.requestHash !== requestHash) {
-        throw new ApiError(409, 'INGEST_CONFLICT', 'That terminal already used the sale ID or idempotency key.');
-      }
-      return { receiptId: stored.id, created: false, isFiscal: false as const };
     }
   }
 
@@ -111,26 +144,24 @@ export function createReceiptService(db: PrismaClient, appOrigin: string, onClai
     const token = randomClaimToken();
     const url = new URL(channel === 'QR' ? '/claim' : '/pair', appOrigin);
     url.hash = `t=${token}`;
+    const qrImage = channel === 'QR' ? await QRCode.toDataURL(url.href, { width: 288, margin: 3 }) : undefined;
     const expiresAt = await db.$transaction(async (tx) => {
-      const receipt = await lockReceipt(tx, receiptId, Prisma.sql`
-        EXISTS (SELECT 1 FROM "tapora"."StaffMembership" m
-                WHERE m."merchantId" = r."merchantId" AND m."userId" = ${actor.id}::uuid)
-        AND EXISTS (SELECT 1 FROM "tapora"."Terminal" t
-                    WHERE t.id = r."terminalId" AND t.active)
-      `);
+      const target = await tx.receipt.findUnique({ where: { id: receiptId }, select: { terminalId: true } });
+      if (!target) notFound();
+      const terminal = await authorizedTerminal(tx, actor, target.terminalId);
+      const receipt = await lockReceipt(tx, receiptId, Prisma.sql`r."merchantId" = ${terminal.merchantId}::uuid`);
       if (!receipt) notFound();
       if (receipt.claimedById) throw new ApiError(409, 'ALREADY_CLAIMED', 'This receipt was already claimed.');
       const now = await databaseTime(tx);
       const expiry = new Date(now.getTime() + 5 * 60_000);
       await tx.claimToken.updateMany({
-        where: { receiptId, consumedAt: null, revokedAt: null, expiresAt: { gt: now } },
+        where: { receiptId, consumedAt: null, revokedAt: null },
         data: { revokedAt: now },
       });
       await tx.claimToken.create({ data: { receiptId, channel, digest: digest(token), expiresAt: expiry } });
       await tx.auditLog.create({ data: audit(receipt.merchantId, actor, 'CLAIM_ISSUED', receiptId) });
       return expiry;
     });
-    const qrImage = channel === 'QR' ? await QRCode.toDataURL(url.href, { width: 288, margin: 3 }) : undefined;
     return { channel, url: url.href, expiresAt: expiresAt.toISOString(), ...(qrImage && { qrImage }) };
   }
 
@@ -152,7 +183,7 @@ export function createReceiptService(db: PrismaClient, appOrigin: string, onClai
       if (receipt.claimedById || consumed.count !== 1) {
         throw new ApiError(410, 'HANDOFF_UNAVAILABLE', 'This handoff expired or has already been used. Ask the cashier for help.');
       }
-      await tx.user.upsert({ where: { id: actor.id }, create: { id: actor.id }, update: {} });
+      await ensureUser(tx, actor.id);
       await tx.receipt.update({ where: { id: receipt.id }, data: { claimedById: actor.id, claimedAt: now } });
       await tx.auditLog.create({ data: audit(receipt.merchantId, actor, 'RECEIPT_CLAIMED', receipt.id) });
       return receipt.id;
@@ -171,21 +202,34 @@ export function createReceiptService(db: PrismaClient, appOrigin: string, onClai
     return receipts.map(summary);
   }
 
-  async function ownedDetail(userId: string, receiptId: string) {
-    const receipt = await db.receipt.findFirst({
-      where: { id: receiptId, claimedById: userId },
-      include: { ...receiptLabels, items: { orderBy: { position: 'asc' } } },
-    });
+  async function ownedDetail(userId: string, receiptId: string, client: Prisma.TransactionClient = db) {
+    const rows = await client.$queryRaw<Array<{
+      id: string; merchantName: string; storeName: string; occurredAt: Date; totalTiyin: bigint;
+      position: number | null; name: string | null; quantity: number | null;
+      unitPriceTiyin: bigint | null; lineTotalTiyin: bigint | null;
+    }>>`
+      SELECT r.id, m.name AS "merchantName", s.name AS "storeName", r."occurredAt", r."totalTiyin",
+             i.position, i.name, i.quantity, i."unitPriceTiyin", i."lineTotalTiyin"
+      FROM "tapora"."Receipt" r
+      JOIN "tapora"."Merchant" m ON m.id = r."merchantId"
+      JOIN "tapora"."Terminal" t ON t.id = r."terminalId"
+      JOIN "tapora"."Store" s ON s.id = t."storeId"
+      LEFT JOIN "tapora"."ReceiptItem" i ON i."receiptId" = r.id
+      WHERE r.id = ${receiptId}::uuid AND r."claimedById" = ${userId}::uuid
+      ORDER BY i.position
+    `;
+    const [receipt] = rows;
     if (!receipt) notFound();
     return {
-      ...summary(receipt),
-      items: receipt.items.map((item) => ({
-        position: item.position,
-        name: item.name,
-        quantity: item.quantity,
-        unitPriceTiyin: Number(item.unitPriceTiyin),
-        lineTotalTiyin: Number(item.lineTotalTiyin),
-      })),
+      id: receipt.id, merchantName: receipt.merchantName, storeName: receipt.storeName,
+      currency: 'UZS' as const, isFiscal: false as const,
+      occurredAt: receipt.occurredAt.toISOString(), totalTiyin: Number(receipt.totalTiyin),
+      items: rows.flatMap(({ position, name, quantity, unitPriceTiyin, lineTotalTiyin }) =>
+        position === null || name === null || quantity === null ? [] : [{
+          position, name, quantity,
+          unitPriceTiyin: Number(unitPriceTiyin), lineTotalTiyin: Number(lineTotalTiyin),
+        }],
+      ),
     };
   }
 
