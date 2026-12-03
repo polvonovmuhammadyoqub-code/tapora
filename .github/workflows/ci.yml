@@ -33,5 +33,11 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      - run: npm audit --audit-level=high
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:e2e
+      - run: npm run test:e2e
+        env:
+          TAPORA_E2E_WEBKIT: '1'
       - if: always()
         run: docker compose down

@@ -3,8 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*", "server", "apps/*"],
-  "engines": { "node": ">=22.22.0 <25" },
+  "workspaces": [
+    "packages/*",
+    "server",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.22.0 <25"
+  },
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "lint": "eslint .",
@@ -13,16 +19,24 @@
     "start": "node --env-file-if-exists=.env server/dist/index.js",
     "dev": "npm run build -w @tapora/shared && node --env-file-if-exists=.env --watch --import tsx server/src/index.ts",
     "local:env": "node scripts/local-env.mjs",
+    "telegram:send": "node --env-file-if-exists=.env server/dist/telegram-worker.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
-    "db:seed": "npm run build -w @tapora/shared && node --env-file-if-exists=.env --import tsx server/prisma/seed.ts"
+    "db:seed": "npm run build -w @tapora/shared && node --env-file-if-exists=.env --import tsx server/prisma/seed.ts",
+    "test:e2e": "node --env-file-if-exists=.env scripts/browser-e2e.mjs"
   },
-  "overrides": { "ws": "8.23.1", "@prisma/config": { "effect": "3.22.6" } },
+  "overrides": {
+    "ws": "8.23.1",
+    "@prisma/config": {
+      "effect": "3.22.6"
+    }
+  },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
     "@types/node": "^22.0.0",
     "eslint": "^9.39.0",
     "globals": "^16.0.0",
+    "playwright": "1.65.2",
     "prisma": "7.10.1",
     "tsx": "^4.20.0",
     "typescript": "~5.9.3",

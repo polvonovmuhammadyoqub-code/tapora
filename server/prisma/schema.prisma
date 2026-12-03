@@ -27,28 +27,39 @@ enum AuditAction {
 }
 
 model User {
-  id            String            @id @db.Uuid
-  isAdmin       Boolean           @default(false)
-  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
-  memberships   StaffMembership[]
-  receipts      Receipt[]
+  id                String            @id @db.Uuid
+  isAdmin           Boolean           @default(false)
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  memberships       StaffMembership[]
+  receipts          Receipt[]
+  cashierReceipts   Receipt[]         @relation("ReceiptCashier")
+  familyInvitations FamilyShare[]     @relation("ShareRecipient")
 }
 
 model Merchant {
-  id          String            @id @default(uuid()) @db.Uuid
-  name        String            @db.VarChar(120)
-  stores      Store[]
-  memberships StaffMembership[]
-  receipts    Receipt[]
-  auditLogs   AuditLog[]
+  id                 String             @id @default(uuid()) @db.Uuid
+  name               String             @db.VarChar(120)
+  stores             Store[]
+  memberships        StaffMembership[]
+  receipts           Receipt[]
+  auditLogs          AuditLog[]
+  products           Product[]
+  refunds            Refund[]
+  loyaltyProgram     LoyaltyProgram?
+  offers             PartnerOffer[]
+  telegramSetting    TelegramSetting?
+  telegramDeliveries TelegramDelivery[]
 }
 
 model Store {
-  id         String     @id @default(uuid()) @db.Uuid
-  merchantId String     @db.Uuid
-  name       String     @db.VarChar(120)
-  merchant   Merchant   @relation(fields: [merchantId], references: [id])
+  id         String            @id @default(uuid()) @db.Uuid
+  merchantId String            @db.Uuid
+  name       String            @db.VarChar(120)
+  merchant   Merchant          @relation(fields: [merchantId], references: [id])
   terminals  Terminal[]
+  active     Boolean           @default(true)
+  cashiers   StaffMembership[]
+  stock      InventoryStock[]
 
   @@unique([merchantId, id])
 }
@@ -71,6 +82,8 @@ model StaffMembership {
   userId     String    @db.Uuid
   merchantId String    @db.Uuid
   role       StaffRole
+  storeId    String?   @db.Uuid
+  store      Store?    @relation(fields: [merchantId, storeId], references: [merchantId, id], onDelete: Restrict)
   user       User      @relation(fields: [userId], references: [id])
   merchant   Merchant  @relation(fields: [merchantId], references: [id])
 
@@ -79,41 +92,61 @@ model StaffMembership {
 }
 
 model Receipt {
-  id             String      @id @default(uuid()) @db.Uuid
-  merchantId     String      @db.Uuid
-  terminalId     String      @db.Uuid
-  externalSaleId String      @db.VarChar(100)
-  idempotencyKey String      @db.VarChar(100)
-  requestHash    String      @db.Char(64)
-  currency       String      @default("UZS") @db.Char(3)
-  isFiscal       Boolean     @default(false)
+  id             String           @id @default(uuid()) @db.Uuid
+  merchantId     String           @db.Uuid
+  terminalId     String           @db.Uuid
+  externalSaleId String           @db.VarChar(100)
+  idempotencyKey String           @db.VarChar(100)
+  requestHash    String           @db.Char(64)
+  currency       String           @default("UZS") @db.Char(3)
+  isFiscal       Boolean          @default(false)
   totalTiyin     BigInt
-  occurredAt     DateTime    @db.Timestamptz(3)
-  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
-  claimedById    String?     @db.Uuid
-  claimedAt      DateTime?   @db.Timestamptz(3)
-  merchant       Merchant    @relation(fields: [merchantId], references: [id])
-  terminal       Terminal    @relation(fields: [merchantId, terminalId], references: [merchantId, id])
-  claimedBy      User?       @relation(fields: [claimedById], references: [id], onDelete: Restrict)
+  occurredAt     DateTime         @db.Timestamptz(3)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  claimedById    String?          @db.Uuid
+  claimedAt      DateTime?        @db.Timestamptz(3)
+  merchant       Merchant         @relation(fields: [merchantId], references: [id])
+  terminal       Terminal         @relation(fields: [merchantId, terminalId], references: [merchantId, id])
+  claimedBy      User?            @relation(fields: [claimedById], references: [id], onDelete: Restrict)
   items          ReceiptItem[]
   claimTokens    ClaimToken[]
+  paymentMethod  PaymentMethod    @default(UNKNOWN)
+  cashierId      String?          @db.Uuid
+  cashier        User?            @relation("ReceiptCashier", fields: [cashierId], references: [id], onDelete: Restrict)
+  refunds        Refund[]
+  category       ReceiptCategory?
+  warranties     Warranty[]
+  shares         FamilyShare[]
+  loyaltyAward   LoyaltyAward?
 
+  @@unique([id, merchantId])
+  @@unique([id, claimedById])
   @@unique([terminalId, externalSaleId])
   @@unique([terminalId, idempotencyKey])
+  @@index([merchantId, occurredAt])
   @@index([merchantId, createdAt, id])
   @@index([claimedById, occurredAt, id])
 }
 
 model ReceiptItem {
-  receiptId     String  @db.Uuid
-  position      Int
-  name          String  @db.VarChar(160)
-  quantity      Int
+  receiptId      String             @db.Uuid
+  position       Int
+  name           String             @db.VarChar(160)
+  quantity       Int
   unitPriceTiyin BigInt
   lineTotalTiyin BigInt
-  receipt       Receipt @relation(fields: [receiptId], references: [id])
+  merchantId     String             @db.Uuid
+  productId      String?            @db.Uuid
+  comparableId   String?            @db.Uuid
+  receipt        Receipt            @relation(fields: [receiptId, merchantId], references: [id, merchantId])
+  product        Product?           @relation(fields: [merchantId, productId], references: [merchantId, id], onDelete: Restrict)
+  comparable     ComparableProduct? @relation(fields: [comparableId], references: [id], onDelete: Restrict)
+
+  warranty Warranty? @relation("WarrantyLine")
 
   @@id([receiptId, position])
+  @@index([comparableId, receiptId])
+  @@index([merchantId, productId])
 }
 
 model ClaimToken {
@@ -141,4 +174,276 @@ model AuditLog {
 
   @@index([merchantId, createdAt])
   @@index([createdAt, id])
+}
+
+enum PaymentMethod {
+  UNKNOWN
+  CASH
+  CARD
+  TRANSFER
+  WALLET
+  OTHER
+}
+
+enum ShareState {
+  PENDING
+  ACCEPTED
+  DECLINED
+  REVOKED
+}
+
+enum DeliveryState {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  UNKNOWN
+  CANCELLED
+}
+
+model AdvancedMutation {
+  actorId     String   @db.Uuid
+  scope       String   @db.VarChar(220)
+  key         String   @db.VarChar(100)
+  requestHash String   @db.Char(64)
+  resourceId  String?  @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([actorId, scope, key])
+}
+
+model AdvancedEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String   @db.Uuid
+  merchantId String?  @db.Uuid
+  action     String   @db.VarChar(64)
+  resourceId String   @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([merchantId, createdAt, id])
+  @@index([actorId, createdAt, id])
+}
+
+model Product {
+  id             String             @id @default(uuid()) @db.Uuid
+  merchantId     String             @db.Uuid
+  sku            String             @db.VarChar(100)
+  name           String             @db.VarChar(160)
+  listPriceTiyin BigInt
+  active         Boolean            @default(true)
+  sharePrices    Boolean            @default(false)
+  comparableId   String?            @db.Uuid
+  merchant       Merchant           @relation(fields: [merchantId], references: [id])
+  comparable     ComparableProduct? @relation(fields: [comparableId], references: [id], onDelete: Restrict)
+  receiptItems   ReceiptItem[]
+  stock          InventoryStock[]
+
+  @@unique([merchantId, id])
+  @@unique([merchantId, sku])
+  @@index([comparableId])
+}
+
+model ComparableProduct {
+  id           String        @id @default(uuid()) @db.Uuid
+  gtin         String        @unique @db.VarChar(14)
+  name         String        @db.VarChar(160)
+  packageLabel String        @db.VarChar(100)
+  verifiedById String        @db.Uuid
+  verifiedAt   DateTime      @default(now()) @db.Timestamptz(3)
+  products     Product[]
+  receiptItems ReceiptItem[]
+}
+
+model InventoryStock {
+  merchantId String              @db.Uuid
+  storeId    String              @db.Uuid
+  productId  String              @db.Uuid
+  quantity   Int                 @default(0)
+  store      Store               @relation(fields: [merchantId, storeId], references: [merchantId, id])
+  product    Product             @relation(fields: [merchantId, productId], references: [merchantId, id])
+  movements  InventoryMovement[]
+
+  @@id([merchantId, storeId, productId])
+  @@index([merchantId, productId])
+}
+
+model InventoryMovement {
+  id         String         @id @default(uuid()) @db.Uuid
+  merchantId String         @db.Uuid
+  storeId    String         @db.Uuid
+  productId  String         @db.Uuid
+  delta      Int
+  reason     String         @db.VarChar(40)
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  stock      InventoryStock @relation(fields: [merchantId, storeId, productId], references: [merchantId, storeId, productId])
+
+  @@index([merchantId, storeId, productId, createdAt])
+}
+
+model Refund {
+  id          String   @id @default(uuid()) @db.Uuid
+  receiptId   String   @db.Uuid
+  merchantId  String   @db.Uuid
+  externalRef String   @db.VarChar(100)
+  amountTiyin BigInt
+  reason      String   @db.VarChar(40)
+  occurredAt  DateTime @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  receipt     Receipt  @relation(fields: [receiptId, merchantId], references: [id, merchantId])
+  merchant    Merchant @relation(fields: [merchantId], references: [id])
+
+  @@unique([merchantId, externalRef])
+  @@index([merchantId, occurredAt])
+  @@index([receiptId])
+}
+
+model LoyaltyProgram {
+  merchantId     String   @id @db.Uuid
+  enabled        Boolean
+  spendUnitTiyin BigInt
+  pointsPerUnit  Int
+  cashbackBps    Int
+  merchant       Merchant @relation(fields: [merchantId], references: [id])
+}
+
+model LoyaltyAward {
+  id             String         @id @default(uuid()) @db.Uuid
+  receiptId      String         @unique @db.Uuid
+  ownerId        String         @db.Uuid
+  spendUnitTiyin BigInt
+  pointsPerUnit  Int
+  cashbackBps    Int
+  receipt        Receipt        @relation(fields: [receiptId, ownerId], references: [id, claimedById], onDelete: Restrict)
+  entries        LoyaltyEntry[]
+
+  @@unique([receiptId, ownerId])
+  @@index([ownerId])
+}
+
+model LoyaltyEntry {
+  id                 String       @id @default(uuid()) @db.Uuid
+  awardId            String       @db.Uuid
+  source             String       @db.VarChar(40)
+  pointsDelta        BigInt
+  cashbackDeltaTiyin BigInt
+  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
+  award              LoyaltyAward @relation(fields: [awardId], references: [id])
+
+  @@unique([awardId, source])
+}
+
+model SpendingCategory {
+  id          String            @id @default(uuid()) @db.Uuid
+  ownerId     String            @db.Uuid
+  name        String            @db.VarChar(80)
+  assignments ReceiptCategory[]
+
+  @@unique([ownerId, name])
+  @@unique([id, ownerId])
+}
+
+model ReceiptCategory {
+  receiptId  String           @id @db.Uuid
+  ownerId    String           @db.Uuid
+  categoryId String           @db.Uuid
+  receipt    Receipt          @relation(fields: [receiptId, ownerId], references: [id, claimedById], onDelete: Restrict)
+  category   SpendingCategory @relation(fields: [categoryId, ownerId], references: [id, ownerId])
+
+  @@unique([receiptId, ownerId])
+  @@index([categoryId, ownerId])
+}
+
+model Warranty {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @db.Uuid
+  receiptId String   @db.Uuid
+  position  Int
+  expiresOn DateTime @db.Date
+  details   String?  @db.VarChar(300)
+  receipt   Receipt  @relation(fields: [receiptId, ownerId], references: [id, claimedById], onDelete: Restrict)
+
+  item ReceiptItem @relation("WarrantyLine", fields: [receiptId, position], references: [receiptId, position], onDelete: Restrict)
+
+  @@unique([receiptId, position])
+  @@index([ownerId, expiresOn, id])
+}
+
+model ShoppingList {
+  id        String             @id @default(uuid()) @db.Uuid
+  ownerId   String             @db.Uuid
+  name      String             @db.VarChar(100)
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+  items     ShoppingListItem[]
+
+  @@index([ownerId, createdAt, id])
+}
+
+model ShoppingListItem {
+  id       String       @id @default(uuid()) @db.Uuid
+  listId   String       @db.Uuid
+  name     String       @db.VarChar(160)
+  quantity Int
+  checked  Boolean      @default(false)
+  list     ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  @@index([listId, id])
+}
+
+model FamilyShare {
+  id          String     @id @default(uuid()) @db.Uuid
+  receiptId   String     @db.Uuid
+  ownerId     String     @db.Uuid
+  recipientId String     @db.Uuid
+  state       ShareState @default(PENDING)
+  expiresAt   DateTime   @db.Timestamptz(3)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  receipt     Receipt    @relation(fields: [receiptId, ownerId], references: [id, claimedById], onDelete: Restrict)
+  recipient   User       @relation("ShareRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@index([ownerId, createdAt, id])
+  @@index([recipientId, createdAt, id])
+  @@index([receiptId, recipientId, state])
+}
+
+model PartnerOffer {
+  id          String   @id @default(uuid()) @db.Uuid
+  merchantId  String   @db.Uuid
+  title       String   @db.VarChar(120)
+  description String   @db.VarChar(400)
+  startsAt    DateTime @db.Timestamptz(3)
+  endsAt      DateTime @db.Timestamptz(3)
+  active      Boolean  @default(false)
+  merchant    Merchant @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId, startsAt, id])
+  @@index([active, endsAt])
+}
+
+model AssistantConsent {
+  ownerId   String   @id @db.Uuid
+  enabled   Boolean
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model TelegramSetting {
+  merchantId String   @id @db.Uuid
+  enabled    Boolean
+  merchant   Merchant @relation(fields: [merchantId], references: [id])
+}
+
+model TelegramDelivery {
+  id          String        @id @default(uuid()) @db.Uuid
+  merchantId  String        @db.Uuid
+  actorId     String        @db.Uuid
+  period      String        @db.VarChar(10)
+  periodStart DateTime      @db.Date
+  summary     String        @db.VarChar(2400)
+  state       DeliveryState @default(PENDING)
+  attemptedAt DateTime?     @db.Timestamptz(3)
+  completedAt DateTime?     @db.Timestamptz(3)
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  merchant    Merchant      @relation(fields: [merchantId], references: [id])
+
+  @@unique([merchantId, period, periodStart])
+  @@index([state, createdAt])
 }

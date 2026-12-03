@@ -40,9 +40,16 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
     throw new Error(`Check the configuration for ${fields}.`);
   }
   const config = result.data;
-  if (config.NODE_ENV === 'production' &&
-      (!config.APP_ORIGIN.startsWith('https://') || !config.SUPABASE_URL.startsWith('https://'))) {
-    throw new Error('Production requires HTTPS for APP_ORIGIN and SUPABASE_URL.');
+  if (config.NODE_ENV === 'production') {
+    if (!config.APP_ORIGIN.startsWith('https://') || !config.SUPABASE_URL.startsWith('https://')) {
+      throw new Error('Production requires HTTPS for APP_ORIGIN and SUPABASE_URL.');
+    }
+    const params = new URL(config.DATABASE_URL).searchParams;
+    const sslModes = params.getAll('sslmode');
+    if (sslModes.length !== 1 || sslModes[0] !== 'verify-full' || params.has('ssl') ||
+        env.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
+      throw new Error('Production requires a PostgreSQL connection with sslmode=verify-full and TLS verification enabled.');
+    }
   }
   return config;
 }
