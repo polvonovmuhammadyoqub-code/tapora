@@ -1,0 +1,91 @@
+import type { ClaimChannel, ReceiptInput } from './validation.js';
+
+export type { ClaimChannel, ReceiptInput } from './validation.js';
+export const claimTokenPattern = /^[A-Za-z0-9_-]{43}$/;
+
+export type StaffRole = 'OWNER' | 'MANAGER' | 'CASHIER';
+
+export interface IngestionResult {
+  receiptId: string;
+  created: boolean;
+  isFiscal: false;
+}
+
+export interface Handoff {
+  channel: ClaimChannel;
+  url: string;
+  expiresAt: string;
+  qrImage?: string;
+}
+
+export interface ReceiptSummary {
+  id: string;
+  merchantName: string;
+  storeName: string;
+  occurredAt: string;
+  currency: 'UZS';
+  isFiscal: false;
+  totalTiyin: number;
+}
+
+export interface ReceiptDetail extends ReceiptSummary {
+  items: Array<{
+    position: number;
+    name: string;
+    quantity: number;
+    unitPriceTiyin: number;
+    lineTotalTiyin: number;
+  }>;
+}
+
+export interface StaffReceipt extends ReceiptSummary {
+  terminalId: string;
+  externalSaleId: string;
+  isClaimed: boolean;
+}
+
+export interface TerminalInfo {
+  id: string;
+  name: string;
+  merchantId: string;
+  merchantName: string;
+  storeName: string;
+}
+
+export interface Profile {
+  id: string;
+  isAdmin: boolean;
+  memberships: Array<{ merchantId: string; merchantName: string; role: StaffRole }>;
+}
+
+export interface AuditEntry {
+  id: string;
+  merchantId: string;
+  merchantName: string;
+  actorId: string;
+  actorType: string;
+  action: 'RECEIPT_INGESTED' | 'CLAIM_ISSUED' | 'RECEIPT_CLAIMED';
+  resourceId: string;
+  createdAt: string;
+}
+
+export interface PublicConfig {
+  supabaseUrl: string;
+  supabasePublishableKey: string;
+}
+
+export const receiptUpdatedEvent = 'receipts:updated';
+
+export function simulatedSale(terminalId: string, id: string, now = new Date()): ReceiptInput {
+  return {
+    terminalId,
+    externalSaleId: `sim-${id}`,
+    occurredAt: now.toISOString(),
+    currency: 'UZS',
+    totalTiyin: 3_800_000,
+    items: [
+      { name: 'Non bread', quantity: 2, unitPriceTiyin: 650_000 },
+      { name: 'Green tea', quantity: 1, unitPriceTiyin: 2_500_000 },
+    ],
+  };
+}
