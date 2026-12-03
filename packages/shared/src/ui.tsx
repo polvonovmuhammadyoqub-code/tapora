@@ -333,8 +333,6 @@ export function Shell({
             <span className="font-semibold text-[var(--text-secondary)]">TAPORA</span>
             <span>·</span>
             <span>{t.brandTagline}</span>
-            <span>·</span>
-            <NonFiscal />
           </div>
           <nav className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Footer workspaces">
             {WORKSPACE_LINKS.map((item) => (

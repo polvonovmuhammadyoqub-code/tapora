@@ -486,7 +486,7 @@ export function CustomerDashboard({
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[240px_1fr]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
       <aside className="hidden lg:block">
         <nav className="tapora-surface sticky top-20 space-y-1 rounded-3xl p-3" aria-label="Customer sections">
           {navItems.map((item) => (
@@ -507,7 +507,7 @@ export function CustomerDashboard({
         </nav>
       </aside>
 
-      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1 lg:hidden">
+      <div className="no-scrollbar flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1 lg:hidden">
         {navItems.map((item) => (
           <button
             key={item.id}

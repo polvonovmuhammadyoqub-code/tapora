@@ -368,9 +368,9 @@ function CashierPos({ token }: { token: string }) {
       )}
 
       {!!terminals?.length && (
-        <div className="grid items-start gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.15fr_0.85fr]">
           {/* LEFT: Terminal, Quick Catalog, Custom Item, Cart */}
-          <div className="space-y-5">
+          <div className="min-w-0 space-y-5">
             <div className="tapora-surface rounded-3xl p-5 space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <label className="flex-1 min-w-[220px] space-y-1.5 text-xs font-semibold text-[var(--text-secondary)]">
