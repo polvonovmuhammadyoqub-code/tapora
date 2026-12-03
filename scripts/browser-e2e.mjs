@@ -36,6 +36,50 @@ async function signIn(page, user) {
   await visible(button(page, 'Sign out'));
 }
 
+async function checkHomeScreenIcons(context) {
+  const page = await context.newPage();
+  await page.goto(origin);
+  assert.equal(await page.title(), 'Tapora');
+  const link = (rel) => page.locator(`head link[rel="${rel}"]`).getAttribute('href');
+  const manifestUrl = new URL(await link('manifest'), origin);
+  const manifestResponse = await page.request.get(manifestUrl.href);
+  assert.equal(manifestResponse.status(), 200);
+  assert.match(manifestResponse.headers()['content-type'], /^application\/manifest\+json\b/);
+  const manifest = await manifestResponse.json();
+  assert.equal(manifest.name, 'Tapora');
+  assert.equal(manifest.short_name, 'Tapora');
+  assert.equal(manifest.display, 'standalone');
+  assert.deepEqual(manifest.icons.map((icon) => icon.sizes), ['192x192', '512x512']);
+
+  const apple = page.locator('head link[rel="apple-touch-icon"]');
+  assert.equal(await apple.getAttribute('sizes'), '180x180');
+  const images = [
+    { src: await link('icon'), type: /^image\/(vnd\.microsoft\.icon|x-icon)\b/, size: null },
+    { src: await apple.getAttribute('href'), type: /^image\/png\b/, size: 180 },
+    ...manifest.icons.map((icon) => ({ src: icon.src, type: /^image\/png\b/, size: Number(icon.sizes.split('x')[0]) })),
+  ];
+  const version = manifestUrl.searchParams.get('v');
+  assert.ok(version);
+  for (const { src, type, size } of images) {
+    const url = new URL(src, origin);
+    assert.equal(url.searchParams.get('v'), version);
+    const response = await page.request.get(url.href);
+    assert.equal(response.status(), 200);
+    assert.match(response.headers()['content-type'], type);
+    assert.equal(response.headers()['cache-control'], 'no-cache');
+    const [width, height] = await page.evaluate(async (url) => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    }, url.href);
+    assert.equal(width, height);
+    assert.ok(width > 0);
+    if (size !== null) assert.equal(width, size);
+  }
+  await page.close();
+}
+
 async function receiptWallet(context, cashier) {
   await button(cashier, 'Record simulated sale').click();
   await visible(button(cashier, 'Generate QR'));
@@ -168,6 +212,8 @@ try {
   const pageErrors = [];
   context.on('page', (page) => page.on('pageerror', (error) => pageErrors.push(error.name)));
   try {
+    await checkHomeScreenIcons(context);
+    console.log('PASS Tapora home screen metadata and icon image decoding');
     const cashier = await context.newPage();
     await cashier.goto(origin + '/cashier/');
     assert.equal(await cashier.evaluate(() => document.documentElement.lang), 'uz');

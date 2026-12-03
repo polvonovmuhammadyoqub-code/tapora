@@ -241,6 +241,13 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     const isCustomer = workspace === 'customer';
     const base = isCustomer ? '' : `/${workspace}`;
     app.use(`${base}/assets`, express.static(resolve(dist, 'assets'), { immutable: true, maxAge: '1y' }));
+    if (isCustomer) {
+      app.get(['/favicon.ico', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest'], (req, res, next) => {
+        res.sendFile(req.path.slice(1), { root: dist, headers: { 'Cache-Control': 'no-cache' } }, (error) => {
+          if (error) next(error);
+        });
+      });
+    }
     const paths = isCustomer ? ['/', '/claim', '/pair', '/receipt/:receiptId'] : [`${base}/`];
     app.get(paths, (_req, res, next) => {
       res.set('Cache-Control', 'no-store').sendFile(resolve(dist, 'index.html'), (error) => {
