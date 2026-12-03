@@ -2,7 +2,8 @@ import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { uuid } from '@tapora/shared/validation';
 import type { ReceiptDetail } from '@tapora/shared';
-import type { PrismaClient } from '../generated/prisma/client.js';
+import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
+import { ensureUser } from '../security.js';
 import { actorFrom, dayAsDate, dateOnly, missing, ownReceipt, paged, pagination, param, utcDay, windowFor, write } from './common.js';
 
 const details = z.string().trim().max(300).nullable();
@@ -11,13 +12,13 @@ const itemFields = z.strictObject({
 });
 
 export function customerToolsRoutes(
-  db: PrismaClient, ownerDetail: (ownerId: string, id: string) => Promise<ReceiptDetail>, mutate: RequestHandler,
+  db: PrismaClient, ownerDetail: (ownerId: string, id: string, tx: Prisma.TransactionClient) => Promise<ReceiptDetail>, mutate: RequestHandler,
 ) {
   const routes = Router();
 
   routes.post('/profile', mutate, async (req, res) => {
     await write(db, req, res, 'PROFILE_REGISTERED', null, async (tx, actor) => {
-      await tx.user.upsert({ where: { id: actor.id }, create: { id: actor.id }, update: {} });
+      await ensureUser(tx, actor.id);
       return actor.id;
     });
   });
@@ -209,12 +210,17 @@ export function customerToolsRoutes(
   });
 
   routes.get('/family-shares/:id/receipt', async (req, res) => {
-    const share = await db.familyShare.findFirst({
-      where: { id: param(req, 'id'), recipientId: actorFrom(res).id, state: 'ACCEPTED', expiresAt: { gt: new Date() } },
-      select: { ownerId: true, receiptId: true },
+    const id = param(req, 'id');
+    const recipientId = actorFrom(res).id;
+    const receipt = await db.$transaction(async (tx) => {
+      const [share] = await tx.$queryRaw<Array<{ ownerId: string; receiptId: string; expiresAt: Date }>>`
+        SELECT "ownerId", "receiptId", "expiresAt" FROM "tapora"."FamilyShare"
+        WHERE id = ${id}::uuid AND "recipientId" = ${recipientId}::uuid AND state = 'ACCEPTED' FOR SHARE
+      `;
+      if (!share || share.expiresAt.getTime() <= Date.now()) missing();
+      return ownerDetail(share.ownerId, share.receiptId, tx);
     });
-    if (!share) missing();
-    res.json(await ownerDetail(share.ownerId, share.receiptId));
+    res.json(receipt);
   });
 
   return routes;

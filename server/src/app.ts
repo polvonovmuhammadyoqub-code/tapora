@@ -1,3 +1,5 @@
+import { isReady } from './health.js';
+import { log, logRequests } from './logging.js';
 import { businessRoutes } from './advanced/business.js';
 import { customerReceiptRoutes } from './advanced/customer-receipts.js';
 import { customerToolsRoutes } from './advanced/customer-tools.js';
@@ -36,6 +38,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   const io = new Server(server, {
     transports: ['websocket'],
     serveClient: false,
+    connectTimeout: 10_000,
     maxHttpBufferSize: 4_096,
     allowRequest: (req, done) => {
       const origin = req.headers.origin;
@@ -84,15 +87,21 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     },
   }));
 
+  app.use((_req, res, next) => {
+    res.set('X-Request-ID', randomUUID());
+    next();
+  });
+  if (config.NODE_ENV === 'production') app.use(logRequests());
+  app.get('/livez', (_req, res) => res.set('Cache-Control', 'no-store').json({ status: 'ok' }));
   app.get('/healthz', async (_req, res) => {
-    await db.$queryRaw`SELECT 1`;
-    res.set('Cache-Control', 'no-store').json({ status: 'ok' });
+    const ready = await isReady(db);
+    res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'unavailable' });
   });
 
   const api = express.Router();
   app.use('/api/v1', api);
   api.use((_req, res, next) => {
-    res.set({ 'Cache-Control': 'no-store', 'X-Request-ID': randomUUID() });
+    res.set('Cache-Control', 'no-store');
     next();
   });
 
@@ -162,7 +171,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
         active: true,
         store: { active: true },
         ...(actor.type === 'TERMINAL'
-          ? { id: actor.id }
+          ? { id: actor.id, credentialHash: actor.credentialHash }
           : { OR: staff.map(({ merchantId, storeId }) => ({ merchantId, ...(storeId && { storeId }) })) }),
       },
       select: {
@@ -260,7 +269,10 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     } else if (error.status === 404) {
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
     } else {
-      console.error('Request failed', { requestId: res.get('X-Request-ID'), type: error.constructor?.name });
+      log('error', 'request_failure', {
+        requestId: String(res.get('X-Request-ID')),
+        prismaCode: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
+      });
       res.status(500).json({ error: { code: 'INTERNAL', message: 'An unexpected error occurred.' } });
     }
   };

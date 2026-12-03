@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { uuid } from '@tapora/shared/validation';
-import type { PaymentMethod, Prisma, PrismaClient } from '../generated/prisma/client.js';
+import type { PaymentMethod, PrismaClient } from '../generated/prisma/client.js';
+import { managers, requireRole } from '../security.js';
 import { dateOnly, type Db, missing } from './common.js';
 
 export const zone = 'Asia/Tashkent';
@@ -36,77 +37,80 @@ export async function localDays(tx: Db, from: string, to: string) {
   return result[0];
 }
 
-export async function analytics(db: PrismaClient, merchantId: string, filter: AnalyticsInput) {
+export async function analytics(
+  db: PrismaClient, merchantId: string, filter: AnalyticsInput, access: { userId: string; ownerOnly?: boolean },
+) {
   return db.$transaction(async (tx) => {
+    await requireRole(tx, access.userId, merchantId, access.ownerOnly ? ['OWNER'] : managers);
     if (filter.storeId && !await tx.store.findFirst({ where: { id: filter.storeId, merchantId }, select: { id: true } })) missing();
     const range = await localRange(tx, filter.period, filter.date);
-    const occurredAt = { gte: range.start, lt: range.end };
-    const scope = {
-      merchantId,
-      ...(filter.storeId && { terminal: { storeId: filter.storeId } }),
-      ...(filter.cashierId && { cashierId: filter.cashierId }),
-    } satisfies Prisma.ReceiptWhereInput;
-    const [methods, refunds, products] = await Promise.all([
-      tx.receipt.groupBy({
-        by: ['paymentMethod'], where: { ...scope, occurredAt }, _sum: { totalTiyin: true }, _count: { _all: true },
-      }),
-      tx.$queryRaw<Array<{ paymentMethod: PaymentMethod; amount: bigint; count: bigint }>>`
-        SELECT r."paymentMethod", SUM(f."amountTiyin")::bigint AS amount, COUNT(*) AS count
-        FROM "tapora"."Refund" f
-        JOIN "tapora"."Receipt" r ON r.id = f."receiptId" AND r."merchantId" = f."merchantId"
-        JOIN "tapora"."Terminal" t ON t.id = r."terminalId"
-        WHERE f."merchantId" = ${merchantId}::uuid AND f."occurredAt" >= ${range.start} AND f."occurredAt" < ${range.end}
-          AND (${filter.storeId ?? null}::uuid IS NULL OR t."storeId" = ${filter.storeId ?? null}::uuid)
-          AND (${filter.cashierId ?? null}::uuid IS NULL OR r."cashierId" = ${filter.cashierId ?? null}::uuid)
-        GROUP BY r."paymentMethod"
-      `,
-      tx.$queryRaw<Array<{ productId: string | null; name: string; units: bigint; gross: bigint; transactions: bigint }>>`
+    const { start, end } = range;
+    const storeId = filter.storeId ?? null;
+    const cashierId = filter.cashierId ?? null;
+    const methods = await tx.$queryRaw<Array<{
+        method: PaymentMethod; gross: string; refunded: string; sales: bigint; refunds: bigint;
+      }>>`
+        WITH activity AS (
+          SELECT r."paymentMethod" AS method, r."totalTiyin" AS gross, 0::bigint AS refunded, 1 AS sales, 0 AS refunds
+          FROM "tapora"."Receipt" r JOIN "tapora"."Terminal" t ON t.id = r."terminalId"
+          WHERE r."merchantId" = ${merchantId}::uuid AND r."occurredAt" >= ${start} AND r."occurredAt" < ${end}
+            AND (${storeId}::uuid IS NULL OR t."storeId" = ${storeId}::uuid)
+            AND (${cashierId}::uuid IS NULL OR r."cashierId" = ${cashierId}::uuid)
+          UNION ALL
+          SELECT r."paymentMethod", 0::bigint, f."amountTiyin", 0, 1
+          FROM "tapora"."Refund" f
+          JOIN "tapora"."Receipt" r ON (r.id, r."merchantId") = (f."receiptId", f."merchantId")
+          JOIN "tapora"."Terminal" t ON t.id = r."terminalId"
+          WHERE f."merchantId" = ${merchantId}::uuid AND f."occurredAt" >= ${start} AND f."occurredAt" < ${end}
+            AND (${storeId}::uuid IS NULL OR t."storeId" = ${storeId}::uuid)
+            AND (${cashierId}::uuid IS NULL OR r."cashierId" = ${cashierId}::uuid)
+        )
+        SELECT method, SUM(gross)::text AS gross, SUM(refunded)::text AS refunded,
+               SUM(sales) AS sales, SUM(refunds) AS refunds
+        FROM activity GROUP BY method ORDER BY method::text COLLATE "C"
+      `;
+    const products = await tx.$queryRaw<Array<{ productId: string | null; name: string; units: bigint; gross: string; transactions: bigint }>>`
         SELECT i."productId", COALESCE(p.name, i.name) AS name,
-               SUM(i.quantity) AS units, SUM(i."lineTotalTiyin")::bigint AS gross, COUNT(DISTINCT r.id) AS transactions
+               SUM(i.quantity) AS units, SUM(i."lineTotalTiyin")::text AS gross, COUNT(DISTINCT r.id) AS transactions
         FROM "tapora"."Receipt" r
         JOIN "tapora"."ReceiptItem" i ON i."receiptId" = r.id AND i."merchantId" = r."merchantId"
         JOIN "tapora"."Terminal" t ON t.id = r."terminalId"
         LEFT JOIN "tapora"."Product" p ON p.id = i."productId" AND p."merchantId" = i."merchantId"
-        WHERE r."merchantId" = ${merchantId}::uuid AND r."occurredAt" >= ${range.start} AND r."occurredAt" < ${range.end}
-          AND (${filter.storeId ?? null}::uuid IS NULL OR t."storeId" = ${filter.storeId ?? null}::uuid)
-          AND (${filter.cashierId ?? null}::uuid IS NULL OR r."cashierId" = ${filter.cashierId ?? null}::uuid)
+        WHERE r."merchantId" = ${merchantId}::uuid AND r."occurredAt" >= ${start} AND r."occurredAt" < ${end}
+          AND (${storeId}::uuid IS NULL OR t."storeId" = ${storeId}::uuid)
+          AND (${cashierId}::uuid IS NULL OR r."cashierId" = ${cashierId}::uuid)
         GROUP BY i."productId", COALESCE(p.name, i.name)
-        ORDER BY gross DESC, name, i."productId" LIMIT 100
-      `,
-    ]);
+        ORDER BY SUM(i."lineTotalTiyin") DESC, name, i."productId" LIMIT 100
+      `;
 
     let revenue = 0n;
     let refundTotal = 0n;
-    let transactionCount = 0;
-    let refundCount = 0;
-    const paymentMethods = [...new Set([...methods.map((row) => row.paymentMethod), ...refunds.map((row) => row.paymentMethod)])]
-      .sort().map((method) => {
-        const sales = methods.find((row) => row.paymentMethod === method);
-        const returned = refunds.find((row) => row.paymentMethod === method);
-        const gross = sales?._sum.totalTiyin ?? 0n;
-        const refunded = returned?.amount ?? 0n;
-        const count = sales?._count._all ?? 0;
-        revenue += gross;
-        refundTotal += refunded;
-        transactionCount += count;
-        refundCount += Number(returned?.count ?? 0n);
-        return {
-          paymentMethod: method, transactionCount: count, refundCount: Number(returned?.count ?? 0n),
-          revenueTiyin: gross.toString(), refundTiyin: refunded.toString(), netSalesTiyin: (gross - refunded).toString(),
-        };
-      });
+    let transactionCount = 0n;
+    let refundCount = 0n;
+    const paymentMethods = methods.map((row) => {
+      const gross = BigInt(row.gross);
+      const refunded = BigInt(row.refunded);
+      revenue += gross;
+      refundTotal += refunded;
+      transactionCount += row.sales;
+      refundCount += row.refunds;
+      return {
+        paymentMethod: row.method, transactionCount: Number(row.sales), refundCount: Number(row.refunds),
+        revenueTiyin: row.gross, refundTiyin: row.refunded, netSalesTiyin: (gross - refunded).toString(),
+      };
+    });
     return {
       period: filter.period, timezone: zone, startDate: range.startDay, endDateExclusive: range.endDay,
       currency: 'UZS' as const,
       revenueTiyin: revenue.toString(), refundTiyin: refundTotal.toString(),
       netSalesTiyin: (revenue - refundTotal).toString(),
-      transactionCount, refundCount,
-      averageReceiptTiyin: transactionCount ? ((revenue + BigInt(transactionCount) / 2n) / BigInt(transactionCount)).toString() : '0',
+      transactionCount: Number(transactionCount), refundCount: Number(refundCount),
+      averageReceiptTiyin: transactionCount ? ((revenue + transactionCount / 2n) / transactionCount).toString() : '0',
       paymentMethods,
       products: products.map((row) => ({
         productId: row.productId, name: row.name, unitsSold: Number(row.units),
-        transactionCount: Number(row.transactions), revenueTiyin: row.gross.toString(),
+        transactionCount: Number(row.transactions), revenueTiyin: row.gross,
       })),
     };
-  }, { isolationLevel: 'RepeatableRead' });
+  }, { isolationLevel: 'RepeatableRead', timeout: 8_000 });
 }

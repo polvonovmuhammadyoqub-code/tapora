@@ -17,7 +17,8 @@ export function customerInsightsRoutes(db: PrismaClient, mutate: RequestHandler)
   routes.get('/loyalty', async (req, res) => {
     const paging = pagination.parse(req.query);
     const ownerId = actorFrom(res).id;
-    const [balances, recent] = await Promise.all([
+    const { take, skip } = windowFor(paging);
+    const [balances, recent] = await db.$transaction([
       db.$queryRaw<Array<{ merchantId: string; merchantName: string; points: string; cashback: string }>>`
         SELECT m.id AS "merchantId", m.name AS "merchantName",
                SUM(e."pointsDelta")::text AS points, SUM(e."cashbackDeltaTiyin")::text AS cashback
@@ -27,17 +28,25 @@ export function customerInsightsRoutes(db: PrismaClient, mutate: RequestHandler)
         JOIN "tapora"."Merchant" m ON m.id = r."merchantId"
         WHERE a."ownerId" = ${ownerId}::uuid GROUP BY m.id, m.name ORDER BY m.name, m.id
       `,
-      db.loyaltyEntry.findMany({
-        where: { award: { ownerId } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], ...windowFor(paging),
-        include: { award: { select: { receipt: { select: { id: true, merchantId: true } } } } },
-      }),
-    ]);
+      db.$queryRaw<Array<{
+        id: string; merchantId: string; receiptId: string; source: string; occurredAt: Date;
+        pointsDelta: bigint; cashbackDeltaTiyin: bigint;
+      }>>`
+        SELECT e.id, r."merchantId", r.id AS "receiptId", e.source, e."createdAt" AS "occurredAt",
+               e."pointsDelta", e."cashbackDeltaTiyin"
+        FROM "tapora"."LoyaltyEntry" e
+        JOIN "tapora"."LoyaltyAward" a ON a.id = e."awardId"
+        JOIN "tapora"."Receipt" r ON r.id = a."receiptId"
+        WHERE a."ownerId" = ${ownerId}::uuid
+        ORDER BY e."createdAt" DESC, e.id DESC LIMIT ${take} OFFSET ${skip}
+      `,
+    ], { isolationLevel: 'RepeatableRead' });
     res.json({
       simulated: true,
       balances: balances.map(({ cashback, ...row }) => ({ ...row, cashbackTiyin: cashback })),
       entries: paged(recent.map((row) => ({
-        id: row.id, merchantId: row.award.receipt.merchantId, receiptId: row.award.receipt.id,
-        kind: row.source === 'EARN' ? 'EARN' : 'REFUND_REVERSAL', occurredAt: row.createdAt,
+        id: row.id, merchantId: row.merchantId, receiptId: row.receiptId,
+        kind: row.source === 'EARN' ? 'EARN' : 'REFUND_REVERSAL', occurredAt: row.occurredAt,
         pointsDelta: row.pointsDelta.toString(), cashbackDeltaTiyin: row.cashbackDeltaTiyin.toString(),
       })), paging),
     });

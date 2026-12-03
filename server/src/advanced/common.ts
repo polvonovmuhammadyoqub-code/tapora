@@ -60,7 +60,7 @@ export async function write(
     .map(([name, value]) => [name, String(value).toLowerCase()]);
   const requestHash = digest(JSON.stringify([1, params, input]));
   const result = await db.$transaction(async (tx) => {
-    if (guard && 'merchantId' in guard) await requireRole(tx, actor.id, guard.merchantId, guard.roles ?? managers);
+    if (guard && 'merchantId' in guard) await requireRole(tx, actor.id, guard.merchantId, guard.roles ?? managers, true);
     if (guard && 'admin' in guard) await requireAdmin(tx, actor.id);
 
     const reserved = await tx.$executeRaw`

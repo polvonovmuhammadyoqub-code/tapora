@@ -149,6 +149,12 @@ test('business permissions, cashier branch assignment and branch deactivation re
   await mutation(await call(`${business}/branches/${storeId}`, owner, 'PATCH', { name: 'Renamed synthetic branch' }), 200);
   assert.equal((await db.store.findUniqueOrThrow({ where: { id: storeId } })).active, false);
   await mutation(await call(`${business}/branches/${storeId}`, owner, 'PATCH', { active: true }), 200);
+  const branches = await listing<{ id: string; active: boolean }>(await call(`${business}/branches`, owner));
+  assert.deepEqual(branches.items.map((row) => row.id).sort(), [storeId, branch.id].sort());
+  assert.ok(branches.items.every((row) => row.active));
+  const foreignBranches = await listing<{ id: string }>(await call(`/business/${foreignMerchantId}/branches`, 'manager'));
+  assert.ok(!foreignBranches.items.some((row) => row.id === storeId));
+  await assert.rejects(db.terminal.update({ where: { id: terminalId }, data: { storeId: branch.id } }));
 });
 
 test('Tashkent day, ISO week, month and year boundaries classify sales and refunds independently', async () => {
@@ -215,6 +221,12 @@ test('inventory is tenant-scoped, transactional, idempotent and cannot fall belo
   const stock = await listing<{ quantity: number }>(await call(`${business}/inventory?productId=${product.id}`, owner));
   assert.equal(stock.items[0]?.quantity, 1);
   assert.equal(await db.advancedEvent.count({ where: { merchantId, action: 'INVENTORY_ADJUSTED' } }), 2);
+  const products = await listing<{ id: string }>(await call(`${business}/products`, owner));
+  assert.deepEqual(products.items.map((row) => row.id), [product.id]);
+  const movements = await listing<{ delta: number }>(await call(`${path}?productId=${product.id}`, owner));
+  assert.deepEqual(movements.items.map(({ delta }) => delta).sort((a, b) => a - b), [-3, 4]);
+  const audit = await listing<{ action: string; resourceId: string }>(await call(`${business}/activity`, owner));
+  assert.ok(audit.items.some((row) => row.action === 'INVENTORY_ADJUSTED' && row.resourceId === results[0]?.id));
 });
 
 test('refunds cap the original receipt under concurrency and reverse the simulated loyalty ledger', async () => {
@@ -244,19 +256,33 @@ test('refunds cap the original receipt under concurrency and reverse the simulat
   assert.deepEqual(ledger.balances.map(({ points, cashbackTiyin }) => [points, cashbackTiyin]), [['8', '200']]);
   const [refund] = await db.refund.findMany({ where: { receiptId: sold.receiptId } });
   assert.equal(refund?.amountTiyin, 6000n);
+  const program = await body<{ simulated: boolean; spendUnitTiyin: number }>(await call(`${business}/loyalty/program`, owner));
+  assert.deepEqual([program.simulated, program.spendUnitTiyin], [true, 1000]);
+  const posted = await listing<{ amountTiyin: number }>(await call(`${path}?receiptId=${sold.receiptId}`, owner));
+  assert.deepEqual(posted.items.map((entry) => entry.amountTiyin), [6000]);
+  const detail = await body<{ refundTiyin: number; netTiyin: number }>(await call(`/customer/receipts/${sold.receiptId}`, 'customer'));
+  assert.deepEqual([detail.refundTiyin, detail.netTiyin], [6000, 4000]);
   assert.equal((await call(`/business/${foreignMerchantId}/refunds`, 'manager', 'POST', { ...base, externalRef })).status, 404);
 });
 
 test('receipt search, categories, spending, PDF and paper estimates are private', async () => {
   const { receiptId } = await sale({ price: 3131, date: '2026-07-01T19:00:00.000Z', method: 'WALLET' });
   await claim(receiptId);
+  const profile = await mutation(await call('/customer/profile', 'customer', 'POST'), 200);
+  const self = await body<{ id: string; isAdmin: boolean }>(await call('/me', 'customer'));
+  assert.deepEqual([profile.id, self.id, self.isAdmin], [identity('customer').id, identity('customer').id, false]);
   const category = await mutation(await call('/customer/categories', 'customer', 'POST', { name: 'Test groceries' }));
+  const categories = await listing<{ id: string; name: string }>(await call('/customer/categories', 'customer'));
+  assert.deepEqual(categories.items, [{ id: category.id, name: 'Test groceries' }]);
+  assert.deepEqual((await listing(await call('/customer/categories', 'customer2'))).items, []);
   await mutation(await call(`/customer/receipts/${receiptId}/category`, 'customer', 'PUT', { categoryId: category.id }), 200);
   assert.equal((await call(`/customer/receipts/${receiptId}/category`, 'customer2', 'PUT', { categoryId: category.id })).status, 404);
   const path = `/customer/receipts?from=2026-07-02&to=2026-07-03&q=Choy&categoryId=${category.id}&paymentMethod=WALLET`;
   assert.deepEqual((await listing<{ id: string }>(await call(path, 'customer'))).items.map(({ id }) => id), [receiptId]);
   assert.deepEqual((await listing(await call(path, 'customer2'))).items, []);
   assert.equal((await call(`/customer/receipts/${receiptId}`, 'customer2')).status, 404);
+  const own = await body<Array<{ id: string }>>(await call('/receipts', 'customer'));
+  assert.ok(own.some((row) => row.id === receiptId));
   const spend = await body<{ receiptCount: number; netTiyin: string }>(
     await call('/customer/spending?from=2026-07-02&to=2026-07-03', 'customer'),
   );
@@ -283,13 +309,20 @@ test('warranties and shopping list items enforce ownership and valid references'
   await mutation(await call(`/customer/warranties/${item.id}`, 'customer', 'PATCH', { expiresOn: '2027-07-01' }), 200);
   const warranties = await listing<{ id: string; expiresOn: string }>(await call('/customer/warranties', 'customer'));
   assert.equal(warranties.items.find((row) => row.id === item.id)?.expiresOn, '2027-07-01');
+  await mutation(await call(`/customer/warranties/${item.id}`, 'customer', 'DELETE'), 200);
+  assert.equal(await db.warranty.count({ where: { id: item.id } }), 0);
   const list = await mutation(await call('/customer/shopping-lists', 'customer', 'POST', { name: 'Test list' }));
+  await mutation(await call(`/customer/shopping-lists/${list.id}`, 'customer', 'PATCH', { name: 'Updated synthetic list' }), 200);
+  const lists = await listing<{ id: string; name: string }>(await call('/customer/shopping-lists', 'customer'));
+  assert.equal(lists.items.find((row) => row.id === list.id)?.name, 'Updated synthetic list');
   const path = `/customer/shopping-lists/${list.id}/items`;
   assert.equal((await call(path, 'customer2')).status, 404);
   const shoppingItem = await mutation(await call(path, 'customer', 'POST', { name: 'Milk', quantity: 2 }));
   assert.equal((await call(`${path}/${shoppingItem.id}`, 'customer2', 'PATCH', { checked: true })).status, 404);
   await mutation(await call(`${path}/${shoppingItem.id}`, 'customer', 'PATCH', { checked: true }), 200);
   assert.equal((await listing<{ checked: boolean }>(await call(path, 'customer'))).items[0]?.checked, true);
+  await mutation(await call(`${path}/${shoppingItem.id}`, 'customer', 'DELETE'), 200);
+  assert.deepEqual((await listing(await call(path, 'customer'))).items, []);
   await mutation(await call(`/customer/shopping-lists/${list.id}`, 'customer', 'DELETE'), 200);
   assert.equal((await call(path, 'customer')).status, 404);
 });
@@ -320,6 +353,9 @@ test('price comparisons require a verified mapping, merchant consent and enough 
   const input = { gtin, name: 'Synthetic comparable', packageLabel: '500 g' };
   assert.equal((await call('/admin/advanced/comparables', owner, 'POST', input)).status, 403);
   const comparable = await mutation(await call('/admin/advanced/comparables', 'admin', 'POST', input));
+  const verified = await listing<{ id: string; gtin: string }>(await call(`/customer/comparables?gtin=${gtin}`, 'customer'));
+  assert.equal(verified.items[0]?.id, comparable.id);
+  assert.equal(verified.items[0]?.gtin, gtin.padStart(14, '0'));
   const product = await mutation(await call(`${business}/products`, owner, 'POST', {
     sku: randomUUID(), name: 'Synthetic product', listPriceTiyin: 2000, sharePrices: true,
   }));
@@ -357,6 +393,8 @@ test('Telegram queue requires tenant owner opt-in and a delivery is claimed once
   assert.equal((await call(`${path}/deliveries`, owner, 'POST', config)).status, 409);
   assert.equal((await call(`${path}/settings`, 'manager', 'PUT', { enabled: true })).status, 404);
   await mutation(await call(`${path}/settings`, owner, 'PUT', { enabled: true }), 200);
+  const settings = await body<{ enabled: boolean; configured: boolean }>(await call(`${path}/settings`, owner));
+  assert.equal(settings.enabled, true);
   const key = randomUUID();
   const job = await mutation(await call(`${path}/deliveries`, owner, 'POST', config, key));
   assert.deepEqual(await mutation(await call(`${path}/deliveries`, owner, 'POST', config, key), 200), { id: job.id, replayed: true });
@@ -395,6 +433,8 @@ test('pilot offers are explicitly simulated and only active offers are discovera
   const payload = { title: 'Synthetic offer', description: 'Pilot fixture', ...dates };
   const draft = await mutation(await call(`${business}/offers`, owner, 'POST', payload));
   const live = await mutation(await call(`${business}/offers`, owner, 'POST', { ...payload, active: true }));
+  const managed = await listing<{ id: string; simulated: boolean }>(await call(`${business}/offers`, owner));
+  assert.deepEqual(managed.items.map((row) => row.id).sort(), [draft.id, live.id].sort());
   const offers = await listing<{ id: string; simulated: boolean }>(await call('/customer/offers', 'customer'));
   assert.ok(!offers.items.some((offer) => offer.id === draft.id));
   assert.equal(offers.items.find((offer) => offer.id === live.id)?.simulated, true);
@@ -406,6 +446,9 @@ test('assistant aggregate context is consent-gated, minimal and produces no AI o
   const path = '/customer/assistant/context?month=2026-06-01';
   assert.equal((await call(path, 'customer')).status, 403);
   await mutation(await call('/customer/assistant/consent', 'customer', 'PUT', { enabled: true }), 200);
+  const consent = await body<{ enabled: boolean; providerConnected: boolean; updatedAt: string }>(await call('/customer/assistant/consent', 'customer'));
+  assert.deepEqual([consent.enabled, consent.providerConnected], [true, false]);
+  assert.ok(Date.parse(consent.updatedAt) > 0);
   const data = await body<{ providerConnected: boolean; summary: Record<string, number | string> }>(await call(path, 'customer'));
   assert.equal(data.providerConnected, false);
   assert.deepEqual(Object.keys(data.summary).sort(), ['netSpendingTiyin', 'receiptCount']);

@@ -142,6 +142,8 @@ model ReceiptItem {
   product        Product?           @relation(fields: [merchantId, productId], references: [merchantId, id], onDelete: Restrict)
   comparable     ComparableProduct? @relation(fields: [comparableId], references: [id], onDelete: Restrict)
 
+  warranty Warranty? @relation("WarrantyLine")
+
   @@id([receiptId, position])
   @@index([comparableId, receiptId])
   @@index([merchantId, productId])
@@ -359,6 +361,8 @@ model Warranty {
   expiresOn DateTime @db.Date
   details   String?  @db.VarChar(300)
   receipt   Receipt  @relation(fields: [receiptId, ownerId], references: [id, claimedById], onDelete: Restrict)
+
+  item ReceiptItem @relation("WarrantyLine", fields: [receiptId, position], references: [receiptId, position], onDelete: Restrict)
 
   @@unique([receiptId, position])
   @@index([ownerId, expiresOn, id])

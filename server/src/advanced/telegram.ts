@@ -4,7 +4,6 @@ import { uuid } from '@tapora/shared/validation';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { analytics, analyticsInput } from './analytics.js';
 import { actorFrom, conflict, dayAsDate, merchantFrom, paged, pagination, windowFor, write } from './common.js';
-import { requireRole } from '../security.js';
 
 const telegramReportInput = analyticsInput.pick({ period: true, date: true });
 const bindingSchema = z.record(uuid, z.string().regex(/^-?[1-9]\d{0,18}$/));
@@ -54,9 +53,8 @@ export function telegramRoutes(db: PrismaClient, mutationLimit: RequestHandler) 
 
   routes.post('/deliveries', mutationLimit, async (req, res) => {
     const merchantId = merchantFrom(req);
-    await requireRole(db, actorFrom(res).id, merchantId, ['OWNER']);
     const input = telegramReportInput.parse(req.body);
-    const report = await analytics(db, merchantId, input);
+    const report = await analytics(db, merchantId, input, { userId: actorFrom(res).id, ownerOnly: true });
     const summary = [
       'TAPORA • Non-fiscal sales summary',
       `${report.startDate} to ${report.endDateExclusive} (exclusive), Asia/Tashkent`,

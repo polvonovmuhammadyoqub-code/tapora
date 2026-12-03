@@ -38,6 +38,9 @@ npm run lint
 npm run typecheck
 npm run build
 npm test
+npx playwright install chromium webkit
+npm run test:e2e
+TAPORA_E2E_WEBKIT=1 npm run test:e2e
 ```
 
 The integration tests run against the migrated and seeded local Compose stack with real PostgreSQL transactions and Supabase password sign-in. They create synthetic receipts. GitHub Actions runs the same checks on a fresh stack.
@@ -45,6 +48,10 @@ The integration tests run against the migrated and seeded local Compose stack wi
 ## Phase 2 backend
 
 [API contracts for Antigravity](docs/api-phase2.md) cover business reporting, catalog and inventory, refunds, and customer intelligence routes. [Phase 2 operations](docs/phase2-operations.md) describes optional Telegram configuration and the assistant privacy boundary.
+
+## Pilot verification
+
+[Verification and release gates](docs/pilot-verification.md) links the endpoint checks, Render release steps, backup rehearsal, and POS hardware acceptance checklist. [Antigravity examples](docs/antigravity-integration.md) show auth, receipts, analytics and downloads.
 
 ## Repository and deployment
 

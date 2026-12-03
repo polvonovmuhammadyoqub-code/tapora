@@ -6,8 +6,9 @@ services:
     plan: free
     autoDeployTrigger: 'off'
     buildCommand: npm ci --include=dev && npm run db:generate && npm run build
-    startCommand: npm run db:migrate && npm start
+    startCommand: node server/dist/index.js
     healthCheckPath: /healthz
+    maxShutdownDelaySeconds: 30
     envVars:
       - key: NODE_ENV
         value: production

@@ -39,12 +39,12 @@ export function businessRoutes(db: PrismaClient, mutationLimit: RequestHandler, 
   });
 
   routes.get('/analytics', async (req, res) => {
-    res.json(await analytics(db, merchantFrom(req), analyticsInput.parse(req.query)));
+    res.json(await analytics(db, merchantFrom(req), analyticsInput.parse(req.query), { userId: actorFrom(res).id }));
   });
 
   routes.get('/reports/sales', exportLimit, async (req, res) => {
     const { format, ...filter } = analyticsInput.extend({ format: z.enum(['pdf', 'xlsx']) }).parse(req.query);
-    const report = await analytics(db, merchantFrom(req), filter);
+    const report = await analytics(db, merchantFrom(req), filter, { userId: actorFrom(res).id });
     const body = await (format === 'pdf' ? reportPdf(report) : reportWorkbook(report));
     attachment(res, body, `tapora-sales-${report.startDate}.${format}`, format);
   });
@@ -169,11 +169,14 @@ export function businessRoutes(db: PrismaClient, mutationLimit: RequestHandler, 
     const input = inventoryInput.parse(req.body);
     await write(db, req, res, 'INVENTORY_ADJUSTED', input, async (tx) => {
       const { storeId, productId, delta, reason } = input;
-      const [store, product] = await Promise.all([
-        tx.store.findFirst({ where: { merchantId, id: storeId, active: true }, select: { id: true } }),
-        tx.product.findFirst({ where: { merchantId, id: productId, active: true }, select: { id: true } }),
-      ]);
-      if (!store || !product) missing();
+      const allowed = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT s.id FROM "tapora"."Store" s
+        JOIN "tapora"."Product" p ON p."merchantId" = s."merchantId"
+        WHERE s."merchantId" = ${merchantId}::uuid AND s.id = ${storeId}::uuid
+          AND p.id = ${productId}::uuid AND s.active AND p.active
+        FOR SHARE OF s, p
+      `;
+      if (!allowed.length) missing();
       await tx.$executeRaw`
         INSERT INTO "tapora"."InventoryStock" ("merchantId", "storeId", "productId")
         VALUES (${merchantId}::uuid, ${storeId}::uuid, ${productId}::uuid) ON CONFLICT DO NOTHING
