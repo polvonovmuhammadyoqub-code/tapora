@@ -1,20 +1,30 @@
 import { createRoot } from 'react-dom/client';
 import type { ClaimChannel } from '@tapora/shared';
-import { AuthWorkspace } from '@tapora/shared/ui';
+import { AppProviders, AuthWorkspace } from '@tapora/shared/ui';
 import '@tapora/shared/theme.css';
 import { ClaimView, CustomerDashboard, ReceiptDetailView } from './CustomerApp';
 import { LandingPage } from './LandingPage';
+import {
+  TelegramAuthorizePage, TelegramCallbackPage, TelegramReceiptLanding, TelegramSettings, TelegramSignIn,
+} from './TelegramAccess';
 
 const path = location.pathname;
 const channel: ClaimChannel | null = path === '/claim' ? 'QR' : path === '/pair' ? 'NFC' : null;
 const detailId = /^\/receipt\/([a-f0-9-]+)$/i.exec(path)?.[1];
+const telegramReceipt = path === '/telegram/receipt';
+const recovery = path === '/account/recovery';
+const callback = path === '/telegram/callback' || recovery;
 const fragment = new URLSearchParams(location.hash.slice(1));
-const suppliedToken = channel ? fragment.get('t') ?? '' : '';
+const suppliedToken = channel || telegramReceipt ? fragment.get('t') ?? '' : '';
 if (suppliedToken) history.replaceState(null, '', path);
+const code = callback ? new URLSearchParams(location.search).get('code') : null;
+if (callback) history.replaceState(null, '', path);
 
-const isLandingEligible = !channel && !detailId;
+const isLandingEligible = !channel && !detailId && !telegramReceipt;
 
 createRoot(document.getElementById('root')!).render(
+  path === '/telegram/authorize' ? <AppProviders><TelegramAuthorizePage /></AppProviders> :
+  callback ? <AppProviders><TelegramCallbackPage code={code} recovery={recovery} /></AppProviders> :
   <AuthWorkspace
     section="Receipts"
     wide
@@ -28,10 +38,14 @@ createRoot(document.getElementById('root')!).render(
     unauthenticatedRender={
       isLandingEligible ? ({ signInCard }) => <LandingPage signInCard={signInCard} /> : undefined
     }
+    renderSignIn={({ client, config, emailCard }) => config.telegram ?
+      <TelegramSignIn client={client} emailCard={emailCard} fragment={suppliedToken} /> : emailCard}
   >
-    {(session) =>
+    {(session, { client, config }) =>
       channel ? (
         <ClaimView accessToken={session.access_token} channel={channel} suppliedToken={suppliedToken} />
+      ) : telegramReceipt ? (
+        <TelegramReceiptLanding accessToken={session.access_token} fragment={suppliedToken} />
       ) : detailId ? (
         <ReceiptDetailView accessToken={session.access_token} id={detailId} />
       ) : (
@@ -39,6 +53,9 @@ createRoot(document.getElementById('root')!).render(
           accessToken={session.access_token}
           userId={session.user.id}
           userEmail={session.user.email}
+          telegramSettings={config.telegram && <TelegramSettings
+            client={client} accessToken={session.access_token} email={session.user.email}
+          />}
         />
       )
     }

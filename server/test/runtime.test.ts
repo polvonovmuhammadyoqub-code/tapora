@@ -63,6 +63,7 @@ if (runtimeUrl) {
         postgresql17: boolean; tls: boolean; schemaOwner: boolean;
         publicRoleAccess: boolean; canReadReceipts: boolean; canClaim: boolean;
         canUpdateAudit: boolean; canChangeAdmin: boolean; canCreate: boolean;
+        canQueueTelegram: boolean; canReadCashback: boolean; canWriteCashback: boolean;
       }>>`
         SELECT current_setting('server_version_num')::int / 10000 = 17 AS "postgresql17",
                ssl AS tls,
@@ -72,6 +73,9 @@ if (runtimeUrl) {
                has_column_privilege(current_user, 'tapora."Receipt"', 'claimedById', 'UPDATE') AS "canClaim",
                has_table_privilege(current_user, 'tapora."AuditLog"', 'UPDATE') AS "canUpdateAudit",
                has_column_privilege(current_user, 'tapora."User"', 'isAdmin', 'UPDATE') AS "canChangeAdmin",
+               has_table_privilege(current_user, 'tapora."TelegramNotice"', 'INSERT') AS "canQueueTelegram",
+               has_table_privilege(current_user, 'tapora."CashbackSettlement"', 'SELECT') AS "canReadCashback",
+               has_table_privilege(current_user, 'tapora."CashbackSettlement"', 'INSERT') AS "canWriteCashback",
                has_schema_privilege(current_user, 'tapora', 'CREATE') AS "canCreate"
         FROM pg_stat_ssl WHERE pid = pg_backend_pid()
       `;
@@ -79,6 +83,7 @@ if (runtimeUrl) {
         postgresql17: true, tls: true, schemaOwner: false,
         publicRoleAccess: false, canReadReceipts: true, canClaim: true,
         canUpdateAudit: false, canChangeAdmin: false, canCreate: false,
+        canQueueTelegram: true, canReadCashback: true, canWriteCashback: false,
       });
     } finally {
       await db.$disconnect();

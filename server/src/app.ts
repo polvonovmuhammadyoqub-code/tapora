@@ -14,7 +14,7 @@ import { createDatabase } from './db.js';
 import {
   claimChannel, claimToken, identifier, receiptInput, uuid,
 } from '@tapora/shared/validation';
-import { receiptUpdatedEvent } from '@tapora/shared';
+import { receiptUpdatedEvent, telegramProvider } from '@tapora/shared';
 import express, { type Request, type RequestHandler, type ErrorRequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
@@ -23,14 +23,25 @@ import { z } from 'zod';
 import type { Config } from './config.js';
 import { createReceiptService } from './receipts.js';
 import { type Actor, type Human, ApiError, createAuth, managers, requireRole } from './security.js';
+import { createTelegramAuth } from './telegram/auth.js';
+import { telegramWebhook } from './telegram/bot.js';
+import { createReceiptLinks } from './telegram/links.js';
+import { queueCustomerNotice } from './telegram/notices.js';
+import { telegramAccountRoutes, telegramAdminRoutes } from './telegram/routes.js';
+import { createTelegramBot, type TelegramBot } from './telegram/transport.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const customerRoom = (id: string) => `customer:${id}`;
 
-export function createApp(config: Config, db = createDatabase(config.DATABASE_URL)) {
+export function createApp(config: Config, db = createDatabase(config.DATABASE_URL), botOverride?: TelegramBot) {
   const app = express();
   const server = createServer({ requestTimeout: 20_000, headersTimeout: 10_000 }, app);
   const auth = createAuth(config, db);
+  const telegram = config.telegram ? {
+    bot: botOverride ?? createTelegramBot(config.telegram.token),
+    links: createReceiptLinks(config.APP_ORIGIN, config.telegram.otpSecret),
+    config: config.telegram,
+  } : null;
   const devOrigins = config.NODE_ENV === 'development' ?
     Array.from({ length: 5 }, (_, index) => `http://localhost:${5173 + index}`) : [];
   const supabaseOrigin = new URL(config.SUPABASE_URL).origin;
@@ -71,7 +82,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
 
   const receipts = createReceiptService(db, config.APP_ORIGIN, (userId) => {
     io.to(customerRoom(userId)).emit(receiptUpdatedEvent);
-  });
+  }, telegram ? (tx, userId, receiptId) => queueCustomerNotice(tx, userId, 'RECEIPT', receiptId) : undefined);
 
   app.disable('x-powered-by');
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
@@ -94,7 +105,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   if (config.NODE_ENV === 'production') app.use(logRequests());
   app.get('/livez', (_req, res) => res.set('Cache-Control', 'no-store').json({ status: 'ok' }));
   app.get('/healthz', async (_req, res) => {
-    const ready = await isReady(db);
+    const ready = await isReady(db, Boolean(telegram));
     res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'unavailable' });
   });
 
@@ -116,31 +127,49 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     });
   }
 
-  const authenticate = (allowTerminal = false): RequestHandler => async (req, res, next) => {
-    res.locals.actor = await auth.authenticate(req.get('Authorization'), allowTerminal);
+  const authenticate = (allowTerminal = false, staffAccess = false): RequestHandler => async (req, res, next) => {
+    const actor = await auth.authenticate(req.get('Authorization'), allowTerminal);
+    if (staffAccess && actor.type === 'USER' && actor.telegramSession) {
+      throw new ApiError(403, 'STAFF_SIGN_IN_REQUIRED', 'Use your staff sign-in for this action.');
+    }
+    res.locals.actor = actor;
     next();
   };
 
+  const telegramAuth = telegram ? createTelegramAuth(db, telegram.config, telegram.bot, config.APP_ORIGIN) : null;
+  if (telegram && telegramAuth) {
+    api.use('/telegram/webhook', telegramWebhook(db, telegram.config, config.APP_ORIGIN, telegram.bot, telegram.links, telegramAuth));
+  }
   api.use(limiter(180, 60_000));
   api.use(express.json({ limit: '64kb' }));
   const human = authenticate();
+  const staff = authenticate(false, true);
   const claimLimit = limiter(12, 60_000, true);
   const ingestLimit = limiter(90, 60_000, true);
   const issueLimit = limiter(45, 60_000, true);
   const advancedLimit = limiter(60, 60_000, true);
   const exportLimit = limiter(12, 60_000, true);
 
-  api.use('/business/:merchantId', human, businessRoutes(db, advancedLimit, exportLimit));
+  api.use('/business/:merchantId', staff, businessRoutes(db, advancedLimit, exportLimit, Boolean(telegram)));
   const customer = express.Router();
   customer.use(customerReceiptRoutes(db, receipts.ownedDetail, advancedLimit, exportLimit));
   customer.use(customerToolsRoutes(db, receipts.ownedDetail, advancedLimit));
   customer.use(customerInsightsRoutes(db, advancedLimit));
   customer.use(priceRoutes(db));
   api.use('/customer', human, customer);
-  api.use('/admin/advanced', human, verificationRoutes(db, advancedLimit));
+  api.use('/admin/advanced', staff, verificationRoutes(db, advancedLimit));
+  if (telegram && telegramAuth) {
+    api.use('/telegram/auth', telegramAuth.router(limiter(12, 60_000), limiter(30, 60_000), async (authorization) =>
+      await auth.authenticate(authorization) as Human));
+    api.use('/customer/telegram', human, telegramAccountRoutes(db, advancedLimit, telegram.links));
+    api.use('/admin/telegram', staff, telegramAdminRoutes(db, advancedLimit));
+  }
 
   api.get('/config', (_req, res) => {
-    res.json({ supabaseUrl: config.SUPABASE_URL, supabasePublishableKey: config.SUPABASE_PUBLISHABLE_KEY });
+    res.json({
+      supabaseUrl: config.SUPABASE_URL, supabasePublishableKey: config.SUPABASE_PUBLISHABLE_KEY,
+      ...(telegram && { telegram: { provider: telegramProvider, username: telegram.config.username } }),
+    });
   });
 
   api.get('/me', human, async (_req, res) => {
@@ -161,7 +190,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     });
   });
 
-  api.get('/terminals', authenticate(true), async (_req, res) => {
+  api.get('/terminals', authenticate(true, true), async (_req, res) => {
     const actor = res.locals.actor as Actor;
     const staff = actor.type === 'USER' ? await db.staffMembership.findMany({
       where: { userId: actor.id }, select: { merchantId: true, storeId: true },
@@ -186,7 +215,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     })));
   });
 
-  api.post('/receipts/ingest', authenticate(true), ingestLimit, async (req, res) => {
+  api.post('/receipts/ingest', authenticate(true, true), ingestLimit, async (req, res) => {
     const actor = res.locals.actor as Actor;
     const data = receiptInput.parse(req.body);
     const key = identifier.parse(req.get('Idempotency-Key'));
@@ -194,7 +223,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     res.status(result.created ? 201 : 200).json(result);
   });
 
-  api.post('/staff/receipts/:receiptId/handoff', human, issueLimit, async (req, res) => {
+  api.post('/staff/receipts/:receiptId/handoff', staff, issueLimit, async (req, res) => {
     const { channel } = z.strictObject({ channel: claimChannel }).parse(req.body);
     const id = uuid.parse(req.params.receiptId);
     res.status(201).json(await receipts.issue(res.locals.actor as Human, id, channel));
@@ -215,14 +244,14 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     res.json(await receipts.ownedDetail(id, uuid.parse(req.params.receiptId)));
   });
 
-  api.get('/merchants/:merchantId/receipts', human, async (req, res) => {
+  api.get('/merchants/:merchantId/receipts', staff, async (req, res) => {
     const { id } = res.locals.actor as Human;
     const merchantId = uuid.parse(req.params.merchantId);
     await requireRole(db, id, merchantId, managers);
     res.json(await receipts.forMerchant(merchantId, id));
   });
 
-  api.get('/admin/audit', human, async (_req, res) => {
+  api.get('/admin/audit', staff, async (_req, res) => {
     const { id } = res.locals.actor as Human;
     const user = await db.user.findUnique({ where: { id }, select: { isAdmin: true } });
     if (!user?.isAdmin) throw new ApiError(403, 'FORBIDDEN', 'Administrator access is required.');
@@ -248,7 +277,10 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
         });
       });
     }
-    const paths = isCustomer ? ['/', '/claim', '/pair', '/receipt/:receiptId'] : [`${base}/`];
+    const paths = isCustomer ? [
+      '/', '/claim', '/pair', '/receipt/:receiptId',
+      ...(telegram ? ['/telegram/authorize', '/telegram/callback', '/telegram/receipt', '/account/recovery'] : []),
+    ] : [`${base}/`];
     app.get(paths, (_req, res, next) => {
       res.set('Cache-Control', 'no-store').sendFile(resolve(dist, 'index.html'), (error) => {
         if (error) next(error);
@@ -284,5 +316,5 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     }
   };
   app.use(errors);
-  return { server, io, db };
+  return { server, io, db, telegram };
 }
