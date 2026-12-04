@@ -1,8 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { simulatedSale, type IngestionResult, type TerminalInfo } from '@tapora/shared';
 import { useI18n } from '@tapora/shared/i18n';
-import { CheckIcon, PlusIcon, RefreshIcon, TerminalIcon, WifiOffIcon } from '@tapora/shared/icons';
+import {
+  ArrowLeftIcon, CheckIcon, EyeIcon, EyeOffIcon, PlusIcon, RefreshIcon,
+  TerminalIcon, WifiOffIcon,
+} from '@tapora/shared/icons';
 import {
   AppProviders, NonFiscal, Notice, PageTitle, RequestError, Shell,
   errorText, request, useOnlineStatus,
@@ -75,7 +78,7 @@ function Outbox({ terminal, credential }: { terminal: TerminalInfo; credential: 
       } catch (failure) {
         setError(errorText(failure));
       }
-      if (synchronized > 0) setStatus(`Synced ${synchronized} ${synchronized === 1 ? 'sale' : 'sales'}.`);
+      if (synchronized > 0) setStatus(`Synced ${synchronized}`);
       setBusy(false);
     }
   }
@@ -84,7 +87,7 @@ function Outbox({ terminal, credential }: { terminal: TerminalInfo; credential: 
     <section className="tapora-surface max-w-3xl space-y-5 rounded-3xl p-6 sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--bg-emerald-soft)] text-[var(--emerald)]">
+          <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]">
             <TerminalIcon size={22} />
           </span>
           <div>
@@ -127,10 +130,10 @@ function Outbox({ terminal, credential }: { terminal: TerminalInfo; credential: 
                 {entry.blockedReason && <p className="mt-1 text-xs text-red-600 dark:text-red-400">{entry.blockedReason}</p>}
               </div>
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
                   entry.blockedReason
                     ? 'bg-[var(--bg-error-soft)] text-red-700 dark:text-red-300'
-                    : 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                    : 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
                 }`}
               >
                 {!entry.blockedReason && <CheckIcon size={12} />}
@@ -146,7 +149,9 @@ function Outbox({ terminal, credential }: { terminal: TerminalInfo; credential: 
 
 function AgentApp() {
   const { t } = useI18n();
+  const credentialId = useId();
   const [binding, setBinding] = useState<{ credential: string; terminal: TerminalInfo }>();
+  const [showKey, setShowKey] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -154,14 +159,14 @@ function AgentApp() {
     event.preventDefault();
     const credential = String(new FormData(event.currentTarget).get('credential')).trim();
     if (!/^tpr_[A-Za-z0-9_-]{43}$/.test(credential)) {
-      setError('Enter a valid terminal credential.');
+      setError(t.agent.invalidCredential);
       return;
     }
     setError('');
     setBusy(true);
     try {
       const [terminal] = await request<TerminalInfo[]>('/terminals', credential);
-      if (!terminal) throw new Error('The assigned terminal is not available.');
+      if (!terminal) throw new Error(t.agent.terminalUnavailable);
       setBinding({ credential, terminal });
     } catch (failure) {
       setError(errorText(failure));
@@ -174,7 +179,7 @@ function AgentApp() {
     <Shell section="Agent">
       <PageTitle
         title={t.agent.title}
-        description="Queue simulated non-fiscal sales in IndexedDB and sync them idempotently when connectivity returns."
+        description={t.agent.description}
       />
       {binding ? (
         <div className="space-y-4">
@@ -184,28 +189,56 @@ function AgentApp() {
           </button>
         </div>
       ) : (
-        <form className="tapora-surface max-w-md space-y-4 rounded-3xl p-6 sm:p-8" onSubmit={(event) => void connect(event)}>
-          <div className="flex items-center gap-2.5">
-            <TerminalIcon size={20} className="text-[var(--emerald)]" />
-            <h2 className="text-xl font-bold">{t.agent.connectTitle}</h2>
-          </div>
-          <label className="block space-y-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-            <span>{t.agent.credentialLabel}</span>
-            <input
-              className="tapora-input font-mono text-xs"
-              name="credential"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="tpr_..."
-              required
-            />
-          </label>
-          {error && <Notice error>{error}</Notice>}
-          <button className="tapora-btn-primary w-full" disabled={busy}>
-            {busy ? t.connecting : t.agent.connectBtn}
-          </button>
-        </form>
+        <div className="flex flex-col items-start gap-4">
+          <form className="tapora-surface w-full max-w-md space-y-5 overflow-hidden rounded-[2rem]" onSubmit={(event) => void connect(event)}>
+            <div className="bg-gradient-to-br from-[#065F46] to-[#071B16] px-6 py-5 text-[#F7F5EF]">
+              <div className="flex items-center gap-2.5">
+                <TerminalIcon size={20} className="text-[#34D399]" />
+                <h2 className="text-xl font-bold">{t.agent.connectTitle}</h2>
+              </div>
+              <p className="mt-1 text-xs text-[#F7F5EF]/75">{t.auth.roleNoticeAgent}</p>
+            </div>
+            <div className="space-y-4 px-6 pb-6">
+              <div className="space-y-1.5">
+                <label htmlFor={credentialId} className="block text-xs font-semibold text-[var(--text-secondary)]">
+                  {t.agent.credentialLabel}
+                </label>
+                <div className="relative">
+                  <input
+                    id={credentialId}
+                    className="tapora-input pr-12 font-mono text-xs"
+                    name="credential"
+                    type={showKey ? 'text' : 'password'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="tpr_..."
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((prev) => !prev)}
+                    aria-label={showKey ? t.hidePassword : t.showPassword}
+                    className="absolute top-0 right-0 flex h-11 w-11 items-center justify-center rounded-r-xl text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    {showKey ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                  </button>
+                </div>
+              </div>
+              {error && <Notice error>{error}</Notice>}
+              <button className="tapora-btn-primary w-full" disabled={busy}>
+                {busy ? t.connecting : t.agent.connectBtn}
+              </button>
+            </div>
+          </form>
+
+          <a
+            href="/"
+            className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] transition hover:text-[var(--emerald)]"
+          >
+            <ArrowLeftIcon size={14} />
+            <span>{t.auth.backToLanding}</span>
+          </a>
+        </div>
       )}
     </Shell>
   );

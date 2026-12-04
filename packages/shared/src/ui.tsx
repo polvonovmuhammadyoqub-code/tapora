@@ -1,13 +1,14 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import {
-  createContext, useContext, useEffect, useState, type FormEvent, type ReactNode,
+  createContext, useContext, useEffect, useId, useState, type FormEvent, type ReactNode,
 } from 'react';
 import type { PublicConfig } from './index.js';
 import {
   LANG_LABELS, LanguageProvider, type Lang, formatDateLocale, formatMoneyLocale, useI18n,
 } from './i18n.js';
 import {
-  CheckIcon, CopyIcon, LogOutIcon, MoonIcon, ShieldIcon, SparklesIcon, SunIcon, WifiOffIcon,
+  ArrowLeftIcon, CheckCircleIcon, CheckIcon, CopyIcon, EyeIcon, EyeOffIcon, KeyIcon,
+  LogOutIcon, MailIcon, MoonIcon, ShieldIcon, SparklesIcon, SunIcon, UserIcon, WifiOffIcon,
 } from './icons.js';
 
 export class RequestError extends Error {
@@ -171,11 +172,15 @@ export function useOnlineStatus() {
   return online;
 }
 
-export function LanguageSwitch() {
+export function LanguageSwitch({ dark = false }: { dark?: boolean }) {
   const { lang, setLang } = useI18n();
   return (
     <div
-      className="inline-flex items-center rounded-full border border-[var(--border-color)] bg-[var(--bg-subtle)] p-0.5"
+      className={`inline-flex items-center rounded-full border p-0.5 ${
+        dark
+          ? 'border-white/15 bg-white/10 backdrop-blur-md'
+          : 'border-[var(--border-color)] bg-[var(--bg-subtle)]'
+      }`}
       role="group"
       aria-label="Language"
     >
@@ -184,10 +189,14 @@ export function LanguageSwitch() {
           key={code}
           type="button"
           onClick={() => setLang(code)}
-          className={`rounded-full px-2.5 py-1 text-[11px] font-bold tracking-wide transition-all ${
+          className={`inline-flex min-h-[38px] items-center justify-center rounded-full px-2.5 text-[11px] font-bold tracking-wide transition-all ${
             lang === code
-              ? 'bg-[var(--bg-surface)] text-[var(--emerald)] shadow-xs'
-              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              ? dark
+                ? 'bg-[#10B981] text-[#071B16] shadow-xs'
+                : 'bg-[var(--bg-surface)] text-[var(--emerald)] shadow-xs'
+              : dark
+                ? 'text-[#F7F5EF]/75 hover:text-[#F7F5EF]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
           }`}
         >
           {LANG_LABELS[code]}
@@ -197,7 +206,7 @@ export function LanguageSwitch() {
   );
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({ dark = false }: { dark?: boolean }) {
   const { resolved, setMode } = useTheme();
   const { t } = useI18n();
   const next: ThemeMode = resolved === 'dark' ? 'light' : 'dark';
@@ -207,31 +216,49 @@ export function ThemeToggle() {
       onClick={() => setMode(next)}
       title={resolved === 'dark' ? t.themeLight : t.themeDark}
       aria-label={resolved === 'dark' ? t.themeLight : t.themeDark}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-color)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--emerald)] hover:text-[var(--emerald)]"
+      className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition ${
+        dark
+          ? 'border-white/15 bg-white/10 text-[#F7F5EF] backdrop-blur-md hover:border-[#34D399] hover:text-[#34D399]'
+          : 'border-[var(--border-color)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--emerald-bright)] hover:text-[var(--emerald)]'
+      }`}
     >
-      {resolved === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
+      {resolved === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
     </button>
   );
 }
 
-export function TaporaMark({ size = 32 }: { size?: number }) {
+export function TaporaMark({ size = 34 }: { size?: number }) {
   return (
     <span
-      className="inline-grid shrink-0 place-items-center rounded-xl bg-[var(--emerald)] p-1.5 shadow-sm"
+      className="inline-grid shrink-0 place-items-center"
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 24 24" className="h-full w-full" fill="none">
-        <rect x="4" y="4" width="16" height="3" rx="1.5" fill="#C9F27B" />
-        <rect x="4" y="10.5" width="16" height="3" rx="1.5" fill="#FFFFFF" />
-        <rect x="4" y="17" width="10" height="3" rx="1.5" fill="#C9F27B" />
+      <svg viewBox="0 0 36 36" className="h-full w-full" fill="none">
+        <defs>
+          <linearGradient id="tapora-t-top" x1="4" y1="6" x2="32" y2="14" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#34D399" />
+            <stop offset="1" stopColor="#10B981" />
+          </linearGradient>
+          <linearGradient id="tapora-t-stem" x1="18" y1="12" x2="12" y2="32" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#10B981" />
+            <stop offset="1" stopColor="#065F46" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M7 7.5C7 6.12 8.12 5 9.5 5H29.5C30.88 5 31.8 6.45 31.1 7.65L28.7 11.75C28.25 12.52 27.42 13 26.53 13H6.5C5.12 13 4.2 11.55 4.9 10.35L7 7.5Z"
+          fill="url(#tapora-t-top)"
+        />
+        <path
+          d="M15.8 14.5H23.2L18.4 29.8C18.08 30.82 17.13 31.5 16.06 31.5H11.6C10.12 31.5 9.08 30.04 9.56 28.64L14.2 15.6C14.45 14.94 15.09 14.5 15.8 14.5Z"
+          fill="url(#tapora-t-stem)"
+        />
       </svg>
     </span>
   );
 }
 
-const WORKSPACE_LINKS = [
-  { id: 'Receipts', key: 'receipts' as const, href: '/' },
+const STAFF_WORKSPACE_LINKS = [
   { id: 'Cashier', key: 'cashier' as const, href: '/cashier/' },
   { id: 'Merchant', key: 'merchant' as const, href: '/merchant/' },
   { id: 'Admin', key: 'admin' as const, href: '/admin/' },
@@ -244,56 +271,63 @@ export function Shell({
   signOut,
   headerExtra,
   wide = false,
+  hideFooter = false,
+  bottomClearance = false,
 }: {
   section: string;
   children: ReactNode;
   signOut?: () => void;
   headerExtra?: ReactNode;
   wide?: boolean;
+  hideFooter?: boolean;
+  bottomClearance?: boolean;
 }) {
   const { t } = useI18n();
   const online = useOnlineStatus();
   const containerClass = wide ? 'max-w-7xl' : 'max-w-6xl';
+  const isCustomer = section === 'Receipts';
 
   return (
     <div className="tapora-shell">
       <header className="tapora-topbar no-print">
-        <div className={`mx-auto flex ${containerClass} items-center justify-between gap-3 px-4 py-3 sm:px-8`}>
-          <div className="flex items-center gap-4">
-            <a className="inline-flex items-center gap-2.5 text-sm font-extrabold tracking-[0.2em] text-[var(--text-primary)]" href="/">
-              <TaporaMark size={32} />
+        <div className={`mx-auto flex ${containerClass} items-center justify-between gap-2 px-4 py-2.5 sm:px-8`}>
+          <div className="flex min-w-0 items-center gap-4">
+            <a className="inline-flex min-h-[44px] items-center gap-2 text-sm font-extrabold tracking-[0.2em] text-[var(--text-primary)]" href="/">
+              <TaporaMark size={28} />
               <span>TAPORA</span>
             </a>
-            <nav className="hidden items-center gap-1 lg:flex" aria-label="Workspaces">
-              {WORKSPACE_LINKS.map((item) => {
-                const active = item.id === section;
-                return (
-                  <a
-                    key={item.href}
-                    href={item.href}
-                    aria-current={active ? 'page' : undefined}
-                    className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                      active
-                        ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {t.workspaces[item.key]}
-                  </a>
-                );
-              })}
-            </nav>
+            {!isCustomer && (
+              <nav className="hidden items-center gap-1 lg:flex" aria-label="Workspaces">
+                {STAFF_WORKSPACE_LINKS.map((item) => {
+                  const active = item.id === section;
+                  return (
+                    <a
+                      key={item.href}
+                      href={item.href}
+                      aria-current={active ? 'page' : undefined}
+                      className={`inline-flex min-h-[38px] items-center rounded-full px-3.5 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {t.workspaces[item.key]}
+                    </a>
+                  );
+                })}
+              </nav>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <span
-              className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${
+              className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold sm:inline-flex ${
                 online
                   ? 'border-[var(--border-color)] bg-[var(--bg-subtle)] text-[var(--emerald)]'
                   : 'border-amber-500/40 bg-[var(--bg-warn-soft)] text-amber-700 dark:text-amber-300'
               }`}
             >
-              <span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-[var(--emerald)]' : 'bg-amber-500'}`} />
+              <span className={`h-1.5 w-1.5 rounded-full ${online ? 'bg-[var(--emerald-bright)]' : 'bg-amber-500'}`} />
               {online ? t.onlineBadge : t.offlineBadge}
             </span>
             {headerExtra}
@@ -304,9 +338,9 @@ export function Shell({
                 type="button"
                 onClick={signOut}
                 aria-label={t.signOut}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--emerald)] hover:text-[var(--text-primary)]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--emerald-bright)] hover:text-[var(--text-primary)]"
               >
-                <LogOutIcon size={14} />
+                <LogOutIcon size={15} />
                 <span className="hidden sm:inline">{t.signOut}</span>
               </button>
             )}
@@ -323,33 +357,38 @@ export function Shell({
         </div>
       )}
 
-      <main className={`mx-auto w-full ${containerClass} flex-1 px-4 pt-6 pb-20 sm:px-8 sm:pt-8`}>
+      <main className={`mx-auto w-full ${containerClass} flex-1 px-4 pt-5 sm:px-8 sm:pt-7 ${bottomClearance ? 'bottom-nav-clearance lg:pb-16' : 'pb-16'}`}>
         {children}
       </main>
 
-      <footer className="no-print border-t border-[var(--border-color)] bg-[var(--bg-surface)]/60">
-        <div className={`mx-auto flex ${containerClass} flex-wrap items-center justify-between gap-4 px-4 py-5 text-xs text-[var(--text-muted)] sm:px-8`}>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-[var(--text-secondary)]">TAPORA</span>
-            <span>·</span>
-            <span>{t.brandTagline}</span>
+      {!hideFooter && (
+        <footer className="no-print border-t border-[var(--border-color)] bg-[var(--bg-surface)]/50">
+          <div className={`mx-auto flex ${containerClass} flex-wrap items-center justify-between gap-4 px-4 py-5 text-xs text-[var(--text-muted)] sm:px-8`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <TaporaMark size={18} />
+              <span className="font-bold tracking-wider text-[var(--text-secondary)]">TAPORA</span>
+              <span>·</span>
+              <span>{t.brandTagline}</span>
+            </div>
+            {!isCustomer && (
+              <nav className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Staff workspaces">
+                {STAFF_WORKSPACE_LINKS.map((item) => (
+                  <a
+                    key={item.href}
+                    href={item.href}
+                    aria-current={item.id === section ? 'page' : undefined}
+                    className={`font-medium transition hover:text-[var(--emerald)] ${
+                      item.id === section ? 'text-[var(--emerald)] underline underline-offset-4' : ''
+                    }`}
+                  >
+                    {t.workspaces[item.key]}
+                  </a>
+                ))}
+              </nav>
+            )}
           </div>
-          <nav className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Footer workspaces">
-            {WORKSPACE_LINKS.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                aria-current={item.id === section ? 'page' : undefined}
-                className={`font-medium transition hover:text-[var(--emerald)] ${
-                  item.id === section ? 'text-[var(--emerald)] underline underline-offset-4' : ''
-                }`}
-              >
-                {t.workspaces[item.key]}
-              </a>
-            ))}
-          </nav>
-        </div>
-      </footer>
+        </footer>
+      )}
     </div>
   );
 }
@@ -397,7 +436,7 @@ export function Notice({
       className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm ${
         error
           ? 'border-red-500/25 bg-[var(--bg-error-soft)] text-red-700 dark:text-red-300'
-          : 'border-[var(--emerald)]/20 bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+          : 'border-[var(--emerald-bright)]/25 bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
       }`}
     >
       <span className="font-medium">{children}</span>
@@ -474,29 +513,27 @@ export function StatCard({
 }) {
   return (
     <div
-      className={`rounded-2xl border p-4 sm:p-5 transition hover:-translate-y-0.5 ${
-        accent
-          ? 'border-[var(--emerald)]/30 bg-gradient-to-br from-[#0e6b4b] to-[#083828] text-white shadow-md'
-          : 'tapora-surface'
+      className={`rounded-3xl border p-4 sm:p-5 transition hover:-translate-y-0.5 ${
+        accent ? 'tapora-hero-card' : 'tapora-surface'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className={`text-xs font-semibold ${accent ? 'text-emerald-100/85' : 'text-[var(--text-muted)]'}`}>
+        <span className={`text-xs font-semibold ${accent ? 'text-[#DCC18A]' : 'text-[var(--text-muted)]'}`}>
           {label}
         </span>
         {icon && (
           <span
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-xl ${
-              accent ? 'bg-white/15 text-[#c9f27b]' : 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-2xl ${
+              accent ? 'bg-white/10 text-[#34D399]' : 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
             }`}
           >
             {icon}
           </span>
         )}
       </div>
-      <div className="tabular-nums mt-3 text-xl font-bold tracking-tight sm:text-2xl">{value}</div>
+      <div className="tabular-nums mt-3 text-xl font-extrabold tracking-tight sm:text-2xl">{value}</div>
       {hint && (
-        <p className={`mt-1 text-xs ${accent ? 'text-emerald-100/80' : 'text-[var(--text-muted)]'}`}>{hint}</p>
+        <p className={`mt-1 text-xs ${accent ? 'text-[#F7F5EF]/75' : 'text-[var(--text-muted)]'}`}>{hint}</p>
       )}
     </div>
   );
@@ -531,7 +568,7 @@ export function EmptyState({
 }) {
   return (
     <div className="tapora-surface flex flex-col items-center justify-center rounded-3xl px-6 py-12 text-center">
-      <div className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--bg-emerald-soft)] text-[var(--emerald)]">
+      <div className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]">
         {icon}
       </div>
       <h3 className="text-lg font-bold text-[var(--text-primary)]">{title}</h3>
@@ -578,30 +615,129 @@ export function useResource<T>(path: string | null, token: string, revision = 0)
   return state?.key === key ? state : {};
 }
 
+type AuthMode = 'login' | 'register' | 'forgot';
+
 export function SignInCard({
   client,
   subtitle,
   hintEmail,
+  section = 'Receipts',
 }: {
   client: SupabaseClient;
   subtitle?: string;
   hintEmail?: string;
+  section?: string;
 }) {
   const { t } = useI18n();
+  const allowRegistration = section === 'Receipts';
+  const emailInputId = useId();
+  const passwordInputId = useId();
+
+  const [mode, setMode] = useState<AuthMode>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [pendingVerifyEmail, setPendingVerifyEmail] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
+  const roleNotice =
+    section === 'Cashier'
+      ? t.auth.roleNoticeCashier
+      : section === 'Merchant'
+        ? t.auth.roleNoticeMerchant
+        : section === 'Admin'
+          ? t.auth.roleNoticeAdmin
+          : section === 'Agent'
+            ? t.auth.roleNoticeAgent
+            : t.auth.roleNoticeCustomer;
+
+  function switchMode(next: AuthMode) {
+    setMode(next);
+    setError('');
+    setSuccess('');
+    setPendingVerifyEmail('');
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const fields = new FormData(event.currentTarget);
+    setError('');
+    setSuccess('');
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError(t.auth.invalidEmail);
+      return;
+    }
+
+    if (mode === 'forgot') {
+      setBusy(true);
+      try {
+        const reply = await client.auth.resetPasswordForEmail(trimmedEmail, {
+          redirectTo: window.location.origin,
+        });
+        if (reply.error) {
+          setError(reply.error.message || t.signInUnavailable);
+        } else {
+          setSuccess(t.auth.forgotSent);
+        }
+      } catch {
+        setError(t.signInUnavailable);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (password.length < (mode === 'register' ? 6 : 1)) {
+      setError(t.auth.shortPassword);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (mode === 'register') {
+        const reply = await client.auth.signUp({
+          email: trimmedEmail,
+          password,
+          options: { emailRedirectTo: window.location.origin },
+        });
+        if (reply.error) {
+          const msg = reply.error.message.toLowerCase();
+          if (msg.includes('disabled') || msg.includes('not allowed') || msg.includes('signup')) {
+            setError(t.auth.registerDisabled);
+          } else {
+            setError(reply.error.message);
+          }
+        } else if (!reply.data.session) {
+          setPendingVerifyEmail(trimmedEmail);
+          setSuccess(t.auth.registerSuccessVerify);
+        }
+      } else {
+        const reply = await client.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
+        if (reply.error) setError(t.signInError);
+      }
+    } catch {
+      setError(t.signInUnavailable);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendVerification() {
+    if (!pendingVerifyEmail) return;
     setBusy(true);
     setError('');
     try {
-      const reply = await client.auth.signInWithPassword({
-        email: String(fields.get('email')).trim(),
-        password: String(fields.get('password')),
+      const reply = await client.auth.resend({
+        type: 'signup',
+        email: pendingVerifyEmail,
       });
-      if (reply.error) setError(t.signInError);
+      if (reply.error) setError(reply.error.message);
+      else setSuccess(t.auth.verificationSent);
     } catch {
       setError(t.signInUnavailable);
     } finally {
@@ -610,44 +746,177 @@ export function SignInCard({
   }
 
   return (
-    <form className="tapora-surface w-full max-w-md space-y-4 rounded-3xl p-6 sm:p-8" onSubmit={(event) => void signIn(event)}>
-      <div className="space-y-1">
-        <div className="flex items-center gap-2">
-          <TaporaMark size={26} />
-          <h2 className="text-xl font-bold tracking-tight">{t.signIn}</h2>
+    <div className="tapora-surface w-full max-w-md overflow-hidden rounded-[2rem] shadow-2xl">
+      {/* Premium emerald-obsidian card header */}
+      <div className="bg-gradient-to-br from-[#065F46] to-[#071B16] px-6 py-5 text-[#F7F5EF]">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <TaporaMark size={28} />
+            <span className="text-xs font-extrabold tracking-[0.2em]">TAPORA</span>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#DCC18A]/30 bg-white/10 px-2.5 py-1 text-[10px] font-bold text-[#DCC18A]">
+            <ShieldIcon size={11} />
+            {t.workspaces[section === 'Cashier' ? 'cashier' : section === 'Merchant' ? 'merchant' : section === 'Admin' ? 'admin' : section === 'Agent' ? 'agent' : 'receipts']}
+          </span>
         </div>
-        {subtitle && <p className="text-sm text-[var(--text-secondary)]">{subtitle}</p>}
+        <h2 className="mt-3 text-xl font-bold tracking-tight">
+          {mode === 'register' ? t.auth.registerTitle : mode === 'forgot' ? t.auth.forgotTitle : t.signIn}
+        </h2>
+        <p className="mt-1 text-xs leading-relaxed text-[#F7F5EF]/75">
+          {mode === 'register'
+            ? t.auth.registerSubtitle
+            : mode === 'forgot'
+              ? t.auth.forgotSubtitle
+              : (subtitle ?? t.auth.loginSubtitle)}
+        </p>
       </div>
 
-      <label className="block space-y-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-        <span>{t.email}</span>
-        <input
-          className="tapora-input"
-          name="email"
-          type="email"
-          autoComplete="username"
-          placeholder={hintEmail ?? 'account@tapora.test'}
-          required
-        />
-      </label>
+      <div className="space-y-4 p-6 sm:p-7">
+        {/* Role access boundary pill */}
+        <div className="flex items-center gap-2 rounded-2xl bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs font-medium text-[var(--text-secondary)]">
+          <UserIcon size={14} className="shrink-0 text-[var(--emerald)] dark:text-[var(--mint)]" />
+          <span>{roleNotice}</span>
+        </div>
 
-      <label className="block space-y-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-        <span>{t.password}</span>
-        <input
-          className="tapora-input"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-        />
-      </label>
+        {/* Mode switch tabs */}
+        <div className={`grid gap-1 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-subtle)] p-1 ${allowRegistration ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          <button
+            type="button"
+            onClick={() => switchMode('login')}
+            className={`min-h-[40px] rounded-xl px-2 text-xs font-bold transition ${
+              mode === 'login'
+                ? 'bg-[var(--bg-surface)] text-[var(--emerald)] shadow-xs dark:text-[var(--mint)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {t.auth.loginTab}
+          </button>
+          {allowRegistration && (
+            <button
+              type="button"
+              onClick={() => switchMode('register')}
+              className={`min-h-[40px] rounded-xl px-2 text-xs font-bold transition ${
+                mode === 'register'
+                  ? 'bg-[var(--bg-surface)] text-[var(--emerald)] shadow-xs dark:text-[var(--mint)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {t.auth.registerTab}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => switchMode('forgot')}
+            className={`min-h-[40px] rounded-xl px-2 text-xs font-bold transition ${
+              mode === 'forgot'
+                ? 'bg-[var(--bg-surface)] text-[var(--emerald)] shadow-xs dark:text-[var(--mint)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {t.auth.forgotTab}
+          </button>
+        </div>
 
-      {error && <Notice error>{error}</Notice>}
+        <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)} noValidate>
+          <div className="space-y-1.5">
+            <label htmlFor={emailInputId} className="block text-xs font-semibold text-[var(--text-secondary)]">
+              {t.email}
+            </label>
+            <div className="relative">
+              <MailIcon size={15} className="pointer-events-none absolute top-3.5 left-3.5 text-[var(--text-muted)]" />
+              <input
+                id={emailInputId}
+                className="tapora-input pl-10"
+                name="email"
+                type="email"
+                autoComplete="username"
+                placeholder={hintEmail ?? 'name@example.com'}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+          </div>
 
-      <button className="tapora-btn-primary w-full" disabled={busy}>
-        {busy ? t.signingIn : t.signIn}
-      </button>
-    </form>
+          {mode !== 'forgot' && (
+            <div className="space-y-1.5">
+              <label htmlFor={passwordInputId} className="block text-xs font-semibold text-[var(--text-secondary)]">
+                {t.password}
+              </label>
+              <div className="relative">
+                <KeyIcon size={15} className="pointer-events-none absolute top-3.5 left-3.5 text-[var(--text-muted)]" />
+                <input
+                  id={passwordInputId}
+                  className="tapora-input pr-12 pl-10"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? t.hidePassword : t.showPassword}
+                  className="absolute top-0 right-0 flex h-11 w-11 items-center justify-center rounded-r-xl text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  {showPassword ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {error && <Notice error>{error}</Notice>}
+          {success && (
+            <Notice
+              action={
+                pendingVerifyEmail ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void resendVerification()}
+                    className="tapora-btn-secondary text-xs"
+                  >
+                    {t.auth.resendVerification}
+                  </button>
+                ) : undefined
+              }
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircleIcon size={15} />
+                {success}
+              </span>
+            </Notice>
+          )}
+
+          <button type="submit" className="tapora-btn-primary w-full" disabled={busy}>
+            {busy
+              ? mode === 'register'
+                ? t.auth.registering
+                : mode === 'forgot'
+                  ? t.auth.sendingReset
+                  : t.signingIn
+              : mode === 'register'
+                ? t.auth.registerBtn
+                : mode === 'forgot'
+                  ? t.auth.forgotBtn
+                  : t.signIn}
+          </button>
+
+          {mode !== 'login' && (
+            <button
+              type="button"
+              onClick={() => switchMode('login')}
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--emerald)]"
+            >
+              <ArrowLeftIcon size={13} />
+              <span>{t.auth.backToLogin}</span>
+            </button>
+          )}
+        </form>
+      </div>
+    </div>
   );
 }
 
@@ -710,23 +979,43 @@ function AuthWorkspaceInner({
 
   if (session === null && client && unauthenticatedRender) {
     return (
-      <Shell section={section} wide={wide}>
+      <>
         {unauthenticatedRender({
           client,
-          signInCard: <SignInCard client={client} subtitle={description} hintEmail={hintEmail} />,
+          signInCard: <SignInCard client={client} subtitle={description} hintEmail={hintEmail} section={section} />,
         })}
-      </Shell>
+      </>
     );
   }
 
+  const isCustomer = section === 'Receipts';
+
   return (
-    <Shell section={section} wide={wide} signOut={session ? () => void signOut() : undefined}>
-      {!session && <PageTitle title={title} description={description} />}
-      {error && <Notice error>{error}</Notice>}
-      {session && <div key={session.user.id} className="animate-fade-up">{children(session)}</div>}
+    <Shell
+      section={section}
+      wide={wide}
+      signOut={session ? () => void signOut() : undefined}
+      hideFooter={isCustomer && Boolean(session)}
+      bottomClearance={isCustomer && Boolean(session)}
+    >
+      {error && <div className="mb-4"><Notice error>{error}</Notice></div>}
+      {session && <div key={session.user.id} className="animate-fade-in">{children(session)}</div>}
       {session === null && client && (
-        <div className="flex justify-start">
-          <SignInCard client={client} subtitle={description} hintEmail={hintEmail} />
+        <div className="mx-auto flex max-w-5xl flex-col items-center justify-center py-4 sm:py-10">
+          {!isCustomer && (
+            <div className="mb-6 text-center">
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
+              <p className="mt-1.5 max-w-lg text-sm text-[var(--text-secondary)]">{description}</p>
+            </div>
+          )}
+          <SignInCard client={client} subtitle={description} hintEmail={hintEmail} section={section} />
+          <a
+            href="/"
+            className="mt-5 inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] transition hover:text-[var(--emerald)]"
+          >
+            <ArrowLeftIcon size={14} />
+            <span>{t.auth.backToLanding}</span>
+          </a>
         </div>
       )}
       {session === undefined && !error && (

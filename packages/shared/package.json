@@ -4,8 +4,14 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./validation": { "types": "./dist/validation.d.ts", "default": "./dist/validation.js" },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./validation": {
+      "types": "./dist/validation.d.ts",
+      "default": "./dist/validation.js"
+    },
     "./ui": "./src/ui.tsx",
     "./i18n": "./src/i18n.tsx",
     "./icons": "./src/icons.tsx",
@@ -19,7 +25,10 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.108.2",
+    "lucide-react": "^1.87.0",
     "zod": "^4.1.0"
   },
-  "peerDependencies": { "react": "^19.1.0" }
+  "peerDependencies": {
+    "react": "^19.1.0"
+  }
 }

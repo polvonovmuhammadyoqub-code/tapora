@@ -24,15 +24,16 @@ const label = (page, name) => page.getByLabel(name, { exact: true });
 async function ensureEnglish(page) {
   const lang = await page.evaluate(() => document.documentElement.lang);
   if (lang !== 'en') {
-    await button(page, 'EN').click();
+    await button(page, 'EN').first().click();
   }
 }
 
 async function signIn(page, user) {
   await ensureEnglish(page);
-  await label(page, 'Email address').fill(`${user}@tapora.test`);
-  await label(page, 'Password').fill(password);
-  await button(page, 'Sign in').click();
+  const form = page.locator('form').filter({ has: label(page, 'Email address') });
+  await form.getByLabel('Email address', { exact: true }).fill(`${user}@tapora.test`);
+  await form.getByLabel('Password', { exact: true }).fill(password);
+  await form.getByRole('button', { name: 'Sign in', exact: true }).click();
   await visible(button(page, 'Sign out'));
 }
 

@@ -55,14 +55,14 @@ export function AnalyticsSection({ accessToken }: { accessToken: string }) {
     }
   }
 
-  const palette = ['#0E6B4B', '#1FB881', '#2B6CB0', '#D69E2E', '#805AD5', '#6C7F79'];
+  const palette = ['#065F46', '#10B981', '#34D399', '#DCC18A', '#2B6CB0', '#5C726A'];
   const slices = (spending?.categories ?? []).map((c, idx) => ({
-    label: c.name ?? 'Uncategorized',
+    label: c.name ?? t.customer.uncategorized,
     value: Math.max(0, Number(BigInt(c.netTiyin))),
-    color: palette[idx % palette.length] ?? '#0E6B4B',
+    color: palette[idx % palette.length] ?? '#065F46',
   }));
   const barData = (spending?.categories ?? []).map((c) => ({
-    label: c.name ?? 'Other',
+    label: c.name ?? t.customer.uncategorized,
     value: Math.max(0, Number(BigInt(c.netTiyin))),
   }));
 
@@ -72,11 +72,11 @@ export function AnalyticsSection({ accessToken }: { accessToken: string }) {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2 className="text-xl font-bold">{t.customer.analytics}</h2>
           <div className="flex flex-wrap items-center gap-2">
-            <input type="date" className="tapora-input w-auto" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
+            <input type="date" className="tapora-input w-auto" value={from} onChange={(e) => setFrom(e.target.value)} aria-label={t.customer.fromDate} />
             <span className="text-xs text-[var(--text-muted)]">→</span>
-            <input type="date" className="tapora-input w-auto" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
-            <button type="button" onClick={() => setRev((v) => v + 1)} className="tapora-btn-secondary text-xs">
-              <RefreshIcon size={14} />
+            <input type="date" className="tapora-input w-auto" value={to} onChange={(e) => setTo(e.target.value)} aria-label={t.customer.toDate} />
+            <button type="button" onClick={() => setRev((v) => v + 1)} className="tapora-btn-secondary px-3 text-xs" aria-label={t.refresh}>
+              <RefreshIcon size={15} />
             </button>
           </div>
         </div>
@@ -84,7 +84,7 @@ export function AnalyticsSection({ accessToken }: { accessToken: string }) {
         {spendErr && <Notice error>{spendErr}</Notice>}
         {!spending && !spendErr && <SkeletonList rows={3} />}
         {spending && (
-          <div className="grid gap-4 sm:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard accent label={t.customer.totalSpent} value={moneyBig(spending.netTiyin)} icon={<ReceiptIcon size={18} />} />
             <StatCard label={t.merchant.revenue} value={moneyBig(spending.grossTiyin)} />
             <StatCard label={t.merchant.refundsTotal} value={moneyBig(spending.refundTiyin)} />
@@ -111,7 +111,6 @@ export function AnalyticsSection({ accessToken }: { accessToken: string }) {
         </div>
       )}
 
-      {/* Manage Categories */}
       <div className="tapora-surface rounded-3xl p-6 space-y-4">
         <h3 className="text-base font-bold">{t.customer.categories}</h3>
         <form onSubmit={(e) => void createCategory(e)} className="flex flex-wrap gap-2">
@@ -119,7 +118,7 @@ export function AnalyticsSection({ accessToken }: { accessToken: string }) {
             className="tapora-input flex-1 min-w-[200px]"
             value={catName}
             onChange={(e) => setCatName(e.target.value)}
-            placeholder="Groceries, Electronics, Pharmacy…"
+            placeholder={t.customer.categoryPlaceholder}
             maxLength={80}
             required
           />
@@ -130,11 +129,15 @@ export function AnalyticsSection({ accessToken }: { accessToken: string }) {
         </form>
         {err && <Notice error>{err}</Notice>}
         {msg && <Notice>{msg}</Notice>}
-        <div className="flex flex-wrap gap-2">
-          {(cats?.items ?? []).map((c) => (
-            <span key={c.id} className="receipt-tag">{c.name}</span>
-          ))}
-        </div>
+        {(cats?.items ?? []).length === 0 ? (
+          <p className="text-xs text-[var(--text-muted)]">{t.customer.noCategoriesYet}</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {(cats?.items ?? []).map((c) => (
+              <span key={c.id} className="receipt-tag">{c.name}</span>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -233,7 +236,7 @@ export function WarrantiesSection({
           className="tapora-input"
           value={details}
           onChange={(e) => setDetails(e.target.value)}
-          placeholder="Serial / Warranty note"
+          placeholder={t.customer.warrantyNotePlaceholder}
           maxLength={300}
         />
 
@@ -257,17 +260,17 @@ export function WarrantiesSection({
           {list.items.map((w) => (
             <div key={w.id} className="tapora-surface flex items-start justify-between gap-3 rounded-2xl p-4">
               <div className="min-w-0 space-y-1">
-                <a href={`/receipt/${w.receiptId}`} className="text-sm font-bold text-[var(--emerald)] hover:underline">
-                  Receipt {w.receiptId.slice(0, 8)} · Line #{w.position + 1}
+                <a href={`/receipt/${w.receiptId}`} className="text-sm font-bold text-[var(--emerald)] hover:underline dark:text-[var(--mint)]">
+                  {t.customer.receiptLinePrefix} {w.receiptId.slice(0, 8)} · {t.customer.lineLabel} #{w.position + 1}
                 </a>
-                <p className="text-xs font-semibold text-[var(--text-primary)]">Expires: {w.expiresOn}</p>
+                <p className="text-xs font-semibold text-[var(--text-primary)]">{t.customer.warrantyExpires}: {w.expiresOn}</p>
                 {w.details && <p className="text-xs text-[var(--text-secondary)] break-words">{w.details}</p>}
               </div>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void removeWarranty(w.id)}
-                className="text-[var(--text-muted)] hover:text-red-500"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-red-500"
                 aria-label={t.delete}
               >
                 <TrashIcon size={16} />
@@ -394,12 +397,12 @@ export function ShoppingListsSection({ accessToken }: { accessToken: string }) {
             className="tapora-input"
             value={newListName}
             onChange={(e) => setNewListName(e.target.value)}
-            placeholder="Weekly Market…"
+            placeholder={t.customer.listPlaceholder}
             maxLength={100}
             required
           />
-          <button type="submit" disabled={busy} className="tapora-btn-primary shrink-0 px-3">
-            <PlusIcon size={15} />
+          <button type="submit" disabled={busy} className="tapora-btn-primary shrink-0 px-3" aria-label={t.create}>
+            <PlusIcon size={16} />
           </button>
         </form>
         {error && <Notice error>{error}</Notice>}
@@ -410,9 +413,9 @@ export function ShoppingListsSection({ accessToken }: { accessToken: string }) {
               <button
                 type="button"
                 onClick={() => setSelectedListId(list.id)}
-                className={`flex flex-1 items-center justify-between rounded-2xl px-3 py-2 text-left text-xs font-semibold ${
+                className={`flex min-h-[44px] flex-1 items-center justify-between rounded-2xl px-3.5 py-2 text-left text-xs font-semibold ${
                   list.id === activeListId
-                    ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                    ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
                     : 'hover:bg-[var(--bg-subtle)]'
                 }`}
               >
@@ -423,7 +426,7 @@ export function ShoppingListsSection({ accessToken }: { accessToken: string }) {
                 type="button"
                 disabled={busy}
                 onClick={() => void deleteList(list.id)}
-                className="p-1.5 text-[var(--text-muted)] hover:text-red-500"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-red-500"
                 aria-label={t.delete}
               >
                 <TrashIcon size={14} />
@@ -436,7 +439,7 @@ export function ShoppingListsSection({ accessToken }: { accessToken: string }) {
       <div className="tapora-surface rounded-3xl p-6 space-y-4">
         {err && <Notice error>{err}</Notice>}
         {!activeListId ? (
-          <EmptyState icon={<ChecklistIcon size={24} />} title={t.customer.lists} description="Create a shopping list to start adding items." />
+          <EmptyState icon={<ChecklistIcon size={24} />} title={t.customer.lists} description={t.customer.createListHint} />
         ) : (
           <>
             <form onSubmit={(e) => void addItem(e)} className="flex flex-wrap gap-2">
@@ -444,7 +447,7 @@ export function ShoppingListsSection({ accessToken }: { accessToken: string }) {
                 className="tapora-input flex-1 min-w-[180px]"
                 value={newItemName}
                 onChange={(e) => setNewItemName(e.target.value)}
-                placeholder="Non bread, Green tea…"
+                placeholder={t.customer.itemPlaceholder}
                 maxLength={160}
                 required
               />
@@ -465,13 +468,13 @@ export function ShoppingListsSection({ accessToken }: { accessToken: string }) {
             <ul className="divide-y divide-[var(--border-color)]">
               {(itemsPage?.items ?? []).map((item) => (
                 <li key={item.id} className="flex items-center justify-between gap-3 py-3">
-                  <label className="flex cursor-pointer items-center gap-3">
+                  <label className="flex min-h-[44px] cursor-pointer items-center gap-3">
                     <input
                       type="checkbox"
                       checked={item.checked}
                       disabled={busy}
                       onChange={() => void toggleItem(item)}
-                      className="h-4 w-4 accent-[var(--emerald)]"
+                      className="h-5 w-5 accent-[var(--emerald)]"
                     />
                     <span className={item.checked ? 'line-through text-[var(--text-muted)]' : 'font-medium'}>
                       {item.name} × {item.quantity}
@@ -481,7 +484,8 @@ export function ShoppingListsSection({ accessToken }: { accessToken: string }) {
                     type="button"
                     disabled={busy}
                     onClick={() => void deleteItem(item.id)}
-                    className="text-[var(--text-muted)] hover:text-red-500"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-red-500"
+                    aria-label={t.delete}
                   >
                     <TrashIcon size={15} />
                   </button>
@@ -544,7 +548,7 @@ export function FamilySection({
       });
       setRecipientId('');
       setRev((v) => v + 1);
-      setMsg('Invitation sent (30-day grant window).');
+      setMsg(t.customer.shareSent);
     } catch (failure) {
       setErr(errorText(failure));
     } finally {
@@ -596,7 +600,7 @@ export function FamilySection({
     <div className="space-y-5 animate-fade-up">
       <div className="tapora-surface flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5">
         <div className="min-w-0 space-y-1">
-          <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">Your TAPORA Account UUID</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">{t.customer.accountUuid}</p>
           <p className="font-mono text-xs break-all text-[var(--text-primary)]">{userId}</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -623,12 +627,12 @@ export function FamilySection({
           className="tapora-input font-mono text-xs"
           value={recipientId}
           onChange={(e) => setRecipientId(e.target.value)}
-          placeholder="Recipient UUID (must have registered profile)"
+          placeholder={t.customer.shareInvitePlaceholder}
           required
         />
         <button type="submit" disabled={busy || receipts.length === 0} className="tapora-btn-primary text-xs">
           <UsersIcon size={15} />
-          <span>Share receipt</span>
+          <span>{t.customer.shareReceiptBtn}</span>
         </button>
       </form>
 
@@ -637,7 +641,7 @@ export function FamilySection({
       {error && <Notice error>{error}</Notice>}
 
       {sharedDetail && (
-        <div className="tapora-surface rounded-3xl p-6 space-y-4 border-2 border-[var(--emerald)]">
+        <div className="tapora-surface rounded-3xl p-6 space-y-4 border-2 border-[var(--emerald-bright)]">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-lg font-bold">{sharedDetail.merchantName}</h3>
@@ -655,14 +659,14 @@ export function FamilySection({
           </ul>
           <div className="flex justify-between border-t border-[var(--border-color)] pt-3 font-bold">
             <span>{t.customer.total}</span>
-            <span className="tabular-nums text-[var(--emerald)]">{money(sharedDetail.totalTiyin)}</span>
+            <span className="tabular-nums text-[var(--emerald)] dark:text-[var(--mint)]">{money(sharedDetail.totalTiyin)}</span>
           </div>
         </div>
       )}
 
       {!shares && !error && <SkeletonList rows={2} />}
       {shares && shares.items.length === 0 && (
-        <EmptyState icon={<UsersIcon size={24} />} title={t.customer.family} description="No incoming or outgoing shared receipts yet." />
+        <EmptyState icon={<UsersIcon size={24} />} title={t.customer.family} description={t.customer.noSharesYet} />
       )}
       {shares && shares.items.length > 0 && (
         <div className="space-y-3">
@@ -673,24 +677,24 @@ export function FamilySection({
                   <span className="receipt-tag">{s.direction}</span>
                   <span className="font-bold">{s.state}</span>
                 </div>
-                <p className="font-mono text-[var(--text-muted)]">Account: {s.accountId}</p>
-                <p className="text-[var(--text-muted)]">Expires: {dateTime(s.expiresAt)}</p>
+                <p className="font-mono text-[var(--text-muted)]">{t.customer.accountLabel}: {s.accountId}</p>
+                <p className="text-[var(--text-muted)]">{t.customer.expiresLabel}: {dateTime(s.expiresAt)}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 {s.direction === 'INCOMING' && s.state === 'PENDING' && (
                   <>
-                    <button type="button" disabled={busy} onClick={() => void decide(s.id, true)} className="tapora-btn-primary text-xs">Accept</button>
-                    <button type="button" disabled={busy} onClick={() => void decide(s.id, false)} className="tapora-btn-secondary text-xs">Decline</button>
+                    <button type="button" disabled={busy} onClick={() => void decide(s.id, true)} className="tapora-btn-primary text-xs">{t.customer.accept}</button>
+                    <button type="button" disabled={busy} onClick={() => void decide(s.id, false)} className="tapora-btn-secondary text-xs">{t.customer.decline}</button>
                   </>
                 )}
                 {s.direction === 'INCOMING' && s.state === 'ACCEPTED' && (
                   <button type="button" disabled={busy} onClick={() => void openSharedReceipt(s.id)} className="tapora-btn-primary text-xs">
-                    View receipt
+                    {t.customer.viewReceipt}
                   </button>
                 )}
                 {(s.state === 'PENDING' || s.state === 'ACCEPTED') && (
                   <button type="button" disabled={busy} onClick={() => void revoke(s.id)} className="tapora-btn-secondary text-xs">
-                    Revoke
+                    {t.customer.revoke}
                   </button>
                 )}
               </div>
@@ -728,7 +732,7 @@ export function LoyaltySection({
     try {
       await mutate<MutationResult>(`/customer/loyalty/receipts/${id}/accrual`, accessToken, 'POST');
       setRev((v) => v + 1);
-      setMsg('Simulated pilot award recorded.');
+      setMsg(t.customer.loyaltySimulatedSaved);
     } catch (failure) {
       setErr(errorText(failure));
     } finally {
@@ -772,7 +776,7 @@ export function LoyaltySection({
               <StatCard
                 key={b.merchantId}
                 label={b.merchantName}
-                value={`${b.points} pts`}
+                value={`${b.points} ${t.customer.pointsUnit}`}
                 hint={`${moneyBig(b.cashbackTiyin)} (${t.simulatedBadge})`}
                 icon={<GiftIcon size={18} />}
               />
@@ -780,7 +784,7 @@ export function LoyaltySection({
           </div>
 
           {loyalty.entries.items.length === 0 ? (
-            <EmptyState icon={<GiftIcon size={24} />} title={t.customer.loyalty} description="No simulated loyalty entries yet. Accrue on a receipt from an enrolled pilot merchant." />
+            <EmptyState icon={<GiftIcon size={24} />} title={t.customer.loyalty} description={t.customer.noLoyaltyEntries} />
           ) : (
             <div className="tapora-surface rounded-3xl p-5">
               <ul className="divide-y divide-[var(--border-color)] text-sm">
@@ -791,8 +795,8 @@ export function LoyaltySection({
                       <p className="mt-1 text-xs text-[var(--text-muted)]">{dateTime(entry.occurredAt)}</p>
                     </div>
                     <div className="tabular-nums text-right">
-                      <p className="font-bold">{entry.pointsDelta} pts</p>
-                      <p className="text-xs text-[var(--emerald)]">{moneyBig(entry.cashbackDeltaTiyin)}</p>
+                      <p className="font-bold">{entry.pointsDelta} {t.customer.pointsUnit}</p>
+                      <p className="text-xs text-[var(--emerald)] dark:text-[var(--mint)]">{moneyBig(entry.cashbackDeltaTiyin)}</p>
                     </div>
                   </li>
                 ))}
@@ -818,14 +822,14 @@ export function OffersSection({ accessToken }: { accessToken: string }) {
       {error && <Notice error>{error}</Notice>}
       {!data && !error && <SkeletonList rows={3} />}
       {data && data.items.length === 0 && (
-        <EmptyState icon={<SparklesIcon size={24} />} title={t.customer.offers} description="No active pilot offers at this moment." />
+        <EmptyState icon={<SparklesIcon size={24} />} title={t.customer.offers} description={t.customer.noOffers} />
       )}
       {data && data.items.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2">
           {data.items.map((offer) => (
             <div key={offer.id} className="tapora-surface rounded-3xl p-5 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-[var(--emerald)]">{offer.merchantName}</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--emerald)] dark:text-[var(--mint)]">{offer.merchantName}</span>
                 <SimulatedBadge />
               </div>
               <h3 className="text-base font-bold">{offer.title}</h3>
@@ -880,13 +884,10 @@ export function PricesSection({
 
   return (
     <div className="space-y-6 animate-fade-up">
-      {/* Own cataloged SKU price history */}
       <div className="tapora-surface rounded-3xl p-6 space-y-4">
         <h2 className="text-lg font-bold">{t.customer.prices}</h2>
         {catalogProductIds.length === 0 ? (
-          <p className="text-sm text-[var(--text-muted)]">
-            No cataloged SKUs in your loaded receipts yet. Cataloged merchant products will show your personal purchase price history here.
-          </p>
+          <p className="text-sm text-[var(--text-muted)]">{t.customer.noSkuHistory}</p>
         ) : (
           <>
             <select className="tapora-input max-w-md" value={activeProductId} onChange={(e) => setSelectedProductId(e.target.value)}>
@@ -899,9 +900,9 @@ export function PricesSection({
                 <li key={`${obs.receiptId}-${obs.position}`} className="flex justify-between py-2.5">
                   <div>
                     <strong>{obs.merchantName}</strong>
-                    <p className="text-xs text-[var(--text-muted)]">{dateTime(obs.occurredAt)} · qty {obs.quantity}</p>
+                    <p className="text-xs text-[var(--text-muted)]">{dateTime(obs.occurredAt)} · ×{obs.quantity}</p>
                   </div>
-                  <span className="tabular-nums font-bold text-[var(--emerald)]">{money(obs.unitPriceTiyin)}</span>
+                  <span className="tabular-nums font-bold text-[var(--emerald)] dark:text-[var(--mint)]">{money(obs.unitPriceTiyin)}</span>
                 </li>
               ))}
             </ul>
@@ -909,22 +910,19 @@ export function PricesSection({
         )}
       </div>
 
-      {/* Verified GTIN Comparable Prices */}
       <div className="tapora-surface rounded-3xl p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-bold">Verified GTIN Price Observations (30d)</h3>
-            <p className="text-xs text-[var(--text-muted)]">Historical pilot observations across opted-in stores (minimum 3 distinct receipts per store).</p>
-          </div>
+        <div>
+          <h3 className="text-base font-bold">{t.customer.verifiedGtinTitle}</h3>
+          <p className="text-xs text-[var(--text-muted)]">{t.customer.verifiedGtinSub}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <div className="relative flex-1 min-w-[200px]">
-            <SearchIcon size={15} className="pointer-events-none absolute top-3 left-3.5 text-[var(--text-muted)]" />
+            <SearchIcon size={15} className="pointer-events-none absolute top-3.5 left-3.5 text-[var(--text-muted)]" />
             <input
-              className="tapora-input pl-9 font-mono text-xs"
+              className="tapora-input pl-10 font-mono text-xs"
               value={gtin}
               onChange={(e) => setGtin(e.target.value)}
-              placeholder="Filter by GTIN (8–14 digits)…"
+              placeholder={t.customer.gtinSearchPlaceholder}
             />
           </div>
           {comparables && comparables.items.length > 0 && (
@@ -939,20 +937,20 @@ export function PricesSection({
         {compErr && <Notice error>{compErr}</Notice>}
         {quoteErr && <Notice error>{quoteErr}</Notice>}
         {comparables && comparables.items.length === 0 && (
-          <EmptyState icon={<TagIcon size={24} />} title="No verified GTIN products" description="Platform admins verify GTINs and map merchant products before comparison quotes appear." />
+          <EmptyState icon={<TagIcon size={24} />} title={t.customer.noGtinProducts} description={t.customer.noGtinProductsDesc} />
         )}
         {quote && (
           quote.stores.length === 0 ? (
-            <Notice>No stores meet the 30-day minimum of {quote.minimumReceipts} opted-in receipts for {quote.product.name}.</Notice>
+            <Notice>{t.customer.minReceiptsNotice.replace('{min}', String(quote.minimumReceipts))} {quote.product.name}</Notice>
           ) : (
             <ul className="divide-y divide-[var(--border-color)] text-sm">
               {quote.stores.map((st) => (
                 <li key={st.storeId} className="flex flex-wrap items-center justify-between gap-2 py-3">
                   <div>
                     <strong>{st.merchantName} · {st.storeName}</strong>
-                    <p className="text-xs text-[var(--text-muted)]">{st.receiptCount} receipts · last observed {st.lastObservedDate}</p>
+                    <p className="text-xs text-[var(--text-muted)]">{st.receiptCount} {t.customer.receiptsWord} · {t.customer.lastObserved}: {st.lastObservedDate}</p>
                   </div>
-                  <span className="tabular-nums font-bold text-[var(--emerald)]">
+                  <span className="tabular-nums font-bold text-[var(--emerald)] dark:text-[var(--mint)]">
                     {money(st.minUnitPriceTiyin)} – {money(st.maxUnitPriceTiyin)}
                   </span>
                 </li>
@@ -981,13 +979,15 @@ export function EcoSection({ accessToken }: { accessToken: string }) {
             <StatCard
               label={t.customer.paperSaved}
               value={`${(data.potentialPaperLengthMm / 1000).toFixed(2)} m`}
-              hint={`${data.potentialPaperAreaMm2} mm² potential`}
+              hint={`${data.potentialPaperAreaMm2} mm²`}
               icon={<LeafIcon size={18} />}
             />
-            <StatCard label="Verified physical saved" value="—" hint="Actual fiscal paper unchanged" icon={<ShieldIcon size={18} />} />
+            <StatCard label={t.customer.verifiedPhysicalSaved} value="—" hint={t.customer.actualFiscalUnchanged} icon={<ShieldIcon size={18} />} />
           </div>
           <div className="tapora-surface rounded-3xl p-6 text-sm text-[var(--text-secondary)]">
-            Model assumption: {data.assumption.optionalCopyPerDigitalReceipt} optional {data.assumption.copyLengthMm} × {data.assumption.copyWidthMm} mm copy per digital receipt. Merchants continue printing original fiscal copies.
+            {t.customer.ecoAssumption
+              .replace('{len}', String(data.assumption.copyLengthMm))
+              .replace('{w}', String(data.assumption.copyWidthMm))}
           </div>
         </>
       )}
@@ -1044,17 +1044,17 @@ export function AssistantSection({
   return (
     <div className="space-y-5 animate-fade-up">
       <ApiPendingBanner
-        title="External AI provider not connected (providerConnected: false)"
-        detail="Server consent and privacy-preserving monthly summary (/api/v1/customer/assistant/context) are active and require ≥3 receipts per month. No data leaves TAPORA."
+        title={t.customer.assistantUnavailableTitle}
+        detail={t.customer.assistantUnavailableDetail}
         endpoint="GET /api/v1/customer/assistant/context"
       />
 
       <div className="tapora-surface rounded-3xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-bold">Assistant Context Opt-In</h3>
+            <h3 className="text-base font-bold">{t.customer.assistantOptInTitle}</h3>
             <p className="text-xs text-[var(--text-muted)]">
-              {consent?.enabled ? 'Enabled — aggregate monthly spend only (excludes items & merchants).' : 'Disabled — opt in to inspect your privacy-preserving monthly context.'}
+              {consent?.enabled ? t.customer.assistantOptInOn : t.customer.assistantOptInOff}
             </p>
           </div>
           {consent && (
@@ -1064,7 +1064,7 @@ export function AssistantSection({
               onClick={() => void toggleConsent(!consent.enabled)}
               className={consent.enabled ? 'tapora-btn-secondary text-xs' : 'tapora-btn-primary text-xs'}
             >
-              {consent.enabled ? 'Revoke consent' : 'Enable consent'}
+              {consent.enabled ? t.customer.revokeConsent : t.customer.enableConsent}
             </button>
           )}
         </div>
@@ -1082,26 +1082,23 @@ export function AssistantSection({
             />
             {context && (
               context.summary ? (
-                <div className="text-sm font-semibold text-[var(--emerald)]">
-                  {context.summary.receiptCount} receipts · {moneyBig(context.summary.netSpendingTiyin)}
+                <div className="text-sm font-semibold text-[var(--emerald)] dark:text-[var(--mint)]">
+                  {context.summary.receiptCount} {t.customer.receiptsWord} · {moneyBig(context.summary.netSpendingTiyin)}
                 </div>
               ) : (
-                <span className="text-xs text-[var(--text-muted)]">Fewer than 3 receipts in {month.slice(0, 7)} (privacy threshold returns null).</span>
+                <span className="text-xs text-[var(--text-muted)]">{t.customer.privacyThresholdHint}</span>
               )
             )}
           </div>
         )}
       </div>
 
-      {/* Local browser deterministic Q&A */}
       <div className="tapora-surface rounded-3xl p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold">{t.customer.assistant} ({t.localPreview})</h3>
-        </div>
+        <h3 className="text-base font-bold">{t.customer.assistant} ({t.localPreview})</h3>
         <div className="space-y-2.5">
           {history.map((item, idx) => (
             <div key={idx} className="space-y-2">
-              <div className="ml-auto w-fit max-w-[85%] rounded-2xl bg-[var(--emerald)] px-4 py-2 text-sm font-medium text-white dark:text-[#071912]">
+              <div className="ml-auto w-fit max-w-[85%] rounded-2xl bg-[var(--emerald)] px-4 py-2 text-sm font-medium text-white">
                 {item.q}
               </div>
               <div className="w-fit max-w-[85%] rounded-2xl border border-[var(--border-color)] bg-[var(--bg-subtle)] px-4 py-2 text-sm">
@@ -1115,9 +1112,9 @@ export function AssistantSection({
             className="tapora-input"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Ask about your loaded receipts (e.g. Non bread, max)…"
+            placeholder={t.customer.assistantInputPlaceholder}
           />
-          <button type="submit" className="tapora-btn-primary shrink-0">
+          <button type="submit" className="tapora-btn-primary shrink-0" aria-label={t.customer.assistant}>
             <SendIcon size={16} />
           </button>
         </form>
