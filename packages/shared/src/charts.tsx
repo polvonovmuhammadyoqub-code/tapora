@@ -11,7 +11,7 @@ export function BarTrendChart({
   data,
   formatValue,
   emptyLabel,
-  height = 200,
+  height = 210,
 }: {
   data: SeriesPoint[];
   formatValue: (v: number) => string;
@@ -31,32 +31,36 @@ export function BarTrendChart({
   return (
     <div className="space-y-3">
       <div
-        className="relative flex items-end gap-2 pt-8"
+        className="relative flex items-end gap-2 pt-9"
         style={{ height }}
         role="img"
-        aria-label="Trend chart"
+        aria-label="Spending chart"
       >
         {data.map((point, index) => {
-          const pct = Math.max(6, Math.round((point.value / max) * 100));
+          const pct = Math.max(7, Math.round((point.value / max) * 100));
           const active = hovered === index;
           return (
             <div
               key={`${point.label}-${index}`}
-              className="group relative flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+              className="group relative flex h-full flex-1 flex-col items-center justify-end gap-2"
               onMouseEnter={() => setHovered(index)}
               onMouseLeave={() => setHovered(null)}
             >
               {active && (
-                <div className="pointer-events-none absolute -top-1 z-10 whitespace-nowrap rounded-lg bg-[var(--charcoal)] px-2.5 py-1 text-xs font-semibold text-white shadow-lg">
+                <div className="pointer-events-none absolute -top-1 z-10 whitespace-nowrap rounded-xl border border-[var(--gold)]/30 bg-[var(--obsidian)] px-2.5 py-1 text-xs font-semibold text-[var(--ivory)] shadow-lg">
                   {point.label}: {formatValue(point.value)}
                 </div>
               )}
               <div className="flex h-full w-full items-end">
                 <div
-                  className={`w-full rounded-t-lg transition-all duration-300 ${
-                    active ? 'bg-[var(--mint)]' : 'bg-[var(--emerald)] opacity-85 hover:opacity-100'
-                  }`}
-                  style={{ height: `${pct}%` }}
+                  className="w-full rounded-t-xl transition-all duration-300"
+                  style={{
+                    height: `${pct}%`,
+                    background: active
+                      ? 'linear-gradient(180deg, #34D399 0%, #10B981 100%)'
+                      : 'linear-gradient(180deg, rgba(16, 185, 129, 0.92) 0%, #065F46 100%)',
+                    boxShadow: active ? '0 8px 20px -4px rgba(16, 185, 129, 0.45)' : 'none',
+                  }}
                 />
               </div>
               <span className="max-w-full truncate text-[11px] font-medium text-[var(--text-muted)]">
@@ -125,13 +129,13 @@ export function DonutChart({
               );
             })}
         </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <div className="absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
           <span className="text-[11px] font-medium text-[var(--text-muted)]">{centerLabel}</span>
-          <span className="tabular-nums text-sm font-bold text-[var(--text-primary)]">{centerValue}</span>
+          <span className="tabular-nums truncate max-w-full text-xs font-bold text-[var(--text-primary)]">{centerValue}</span>
         </div>
       </div>
 
-      <ul className="w-full space-y-2 text-sm">
+      <ul className="w-full space-y-2.5 text-sm">
         {slices.map((slice) => {
           const pct = total > 0 ? Math.round((slice.value / total) * 100) : 0;
           return (

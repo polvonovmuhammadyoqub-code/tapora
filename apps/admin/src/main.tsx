@@ -24,7 +24,6 @@ function AdminConsole({ token }: { token: string }) {
   const [actorFilter, setActorFilter] = useState<'ALL' | 'USER' | 'TERMINAL'>('ALL');
   const [search, setSearch] = useState('');
 
-  // Verified GTIN Comparable Admin state
   const [gtin, setGtin] = useState('');
   const [compName, setCompName] = useState('');
   const [packageLabel, setPackageLabel] = useState('');
@@ -111,7 +110,7 @@ function AdminConsole({ token }: { token: string }) {
       setPackageLabel('');
       setMapComparableId(res.id);
       setRevision((v) => v + 1);
-      setCompMsg(`Verified comparable ${res.id}`);
+      setCompMsg(`GTIN: ${res.id}`);
     } catch (failure) {
       setCompErr(errorText(failure));
     } finally {
@@ -133,7 +132,7 @@ function AdminConsole({ token }: { token: string }) {
         { comparableId: mapComparableId.trim() ? mapComparableId.trim().toLowerCase() : null },
       );
       setMapProductId('');
-      setCompMsg('Product comparable mapping updated.');
+      setCompMsg(t.save);
     } catch (failure) {
       setCompErr(errorText(failure));
     } finally {
@@ -153,7 +152,7 @@ function AdminConsole({ token }: { token: string }) {
     downloadReportPdf({
       filename: 'tapora-admin-audit.pdf',
       title: 'TAPORA Super Admin Audit',
-      subtitle: `${filteredAudit.length} events`,
+      subtitle: `${filteredAudit.length} ${t.admin.eventsLabel}`,
       badge: 'Platform Audit',
       kpis: [
         { label: t.admin.ingested, value: String(stats.ingested) },
@@ -189,13 +188,13 @@ function AdminConsole({ token }: { token: string }) {
     <div className="space-y-6">
       <PageTitle
         title={t.workspaces.admin}
-        description="Platform audit logs, GTIN comparable verification, and pilot governance."
+        description={t.admin.description}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {profile?.isAdmin && (
               <span className="receipt-tag">
                 <ShieldIcon size={12} />
-                Admin
+                {t.workspaces.admin}
               </span>
             )}
             <button type="button" onClick={() => setRevision((v) => v + 1)} className="tapora-btn-secondary text-xs">
@@ -206,7 +205,7 @@ function AdminConsole({ token }: { token: string }) {
         }
       />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[230px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="hidden lg:block">
           <nav className="tapora-surface sticky top-20 space-y-1 rounded-3xl p-3" aria-label="Admin sections">
             {navItems.map((item) => (
@@ -214,9 +213,9 @@ function AdminConsole({ token }: { token: string }) {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
+                className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
                   tab === item.id
-                    ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                    ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -233,9 +232,9 @@ function AdminConsole({ token }: { token: string }) {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-4 text-xs font-semibold ${
                 tab === item.id
-                  ? 'border-[var(--emerald)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                  ? 'border-[var(--emerald-bright)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
                   : 'border-[var(--border-color)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
               }`}
             >
@@ -246,30 +245,29 @@ function AdminConsole({ token }: { token: string }) {
         </div>
 
         <div className="min-w-0 space-y-6">
-          {/* OVERVIEW */}
           {tab === 'overview' && (
             <div className="space-y-6 animate-fade-up">
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard accent label={t.admin.ingested} value={String(stats.ingested)} hint="Latest 50 audit events" icon={<ReceiptIcon size={18} />} />
+                <StatCard accent label={t.admin.ingested} value={String(stats.ingested)} hint={t.admin.latestAuditHint} icon={<ReceiptIcon size={18} />} />
                 <StatCard label={t.admin.handoffIssued} value={String(stats.issued)} icon={<ActivityIcon size={18} />} />
                 <StatCard label={t.admin.claimed} value={String(stats.claimed)} icon={<ShieldIcon size={18} />} />
-                <StatCard label={t.admin.merchants} value={String(stats.merchants.length)} hint={`${stats.terminalIds.length} terminals`} icon={<StoreIcon size={18} />} />
+                <StatCard label={t.admin.merchants} value={String(stats.merchants.length)} hint={`${stats.terminalIds.length} ${t.admin.terminals}`} icon={<StoreIcon size={18} />} />
               </div>
 
               <div className="grid gap-6 xl:grid-cols-2">
                 <div className="tapora-surface rounded-3xl p-6 space-y-4">
                   <h2 className="text-lg font-bold">{t.admin.overview}</h2>
-                  <BarTrendChart data={activitySeries} formatValue={(v) => `${v}`} emptyLabel="No events" />
+                  <BarTrendChart data={activitySeries} formatValue={(v) => `${v}`} emptyLabel={t.admin.noEvents} />
                 </div>
                 <div className="tapora-surface rounded-3xl p-6 space-y-4">
                   <h2 className="text-lg font-bold">{t.admin.audit}</h2>
                   <DonutChart
                     slices={[
-                      { label: t.admin.ingested, value: stats.ingested, color: '#0E6B4B' },
-                      { label: t.admin.handoffIssued, value: stats.issued, color: '#2B6CB0' },
-                      { label: t.admin.claimed, value: stats.claimed, color: '#C9F27B' },
+                      { label: t.admin.ingested, value: stats.ingested, color: '#065F46' },
+                      { label: t.admin.handoffIssued, value: stats.issued, color: '#DCC18A' },
+                      { label: t.admin.claimed, value: stats.claimed, color: '#10B981' },
                     ]}
-                    centerLabel="Events"
+                    centerLabel={t.admin.eventsLabel}
                     centerValue={String(entries.length)}
                     formatValue={(v) => String(v)}
                   />
@@ -278,7 +276,6 @@ function AdminConsole({ token }: { token: string }) {
             </div>
           )}
 
-          {/* AUDIT */}
           {tab === 'audit' && (
             <div className="tapora-surface space-y-4 rounded-3xl p-5 sm:p-6 animate-fade-up">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -297,8 +294,8 @@ function AdminConsole({ token }: { token: string }) {
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="relative">
-                  <SearchIcon size={15} className="pointer-events-none absolute top-3 left-3.5 text-[var(--text-muted)]" />
-                  <input className="tapora-input pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`${t.search}…`} />
+                  <SearchIcon size={15} className="pointer-events-none absolute top-3.5 left-3.5 text-[var(--text-muted)]" />
+                  <input className="tapora-input pl-10" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`${t.search}…`} />
                 </div>
                 <select className="tapora-input" value={actionFilter} onChange={(e) => setActionFilter(e.target.value as 'ALL' | AuditEntry['action'])}>
                   <option value="ALL">{t.all}</option>
@@ -314,7 +311,7 @@ function AdminConsole({ token }: { token: string }) {
               </div>
 
               {filteredAudit.length === 0 ? (
-                <EmptyState icon={<ActivityIcon size={24} />} title={t.admin.audit} description="No audit entries match your filters." />
+                <EmptyState icon={<ActivityIcon size={24} />} title={t.admin.audit} description={t.admin.noAuditMatches} />
               ) : (
                 <ul className="divide-y divide-[var(--border-color)]">
                   {filteredAudit.map((entry) => (
@@ -326,7 +323,7 @@ function AdminConsole({ token }: { token: string }) {
                         </div>
                         <p className="text-xs text-[var(--text-muted)]">
                           {entry.actorType === 'USER' ? t.admin.userActor : t.admin.terminalActor}: <span className="font-mono">{entry.actorId.slice(0, 12)}…</span>
-                          {' · '}Resource: <span className="font-mono">{entry.resourceId}</span>
+                          {' · '}<span className="font-mono">{entry.resourceId}</span>
                         </p>
                       </div>
                       <span className="tabular-nums text-xs text-[var(--text-muted)]">{dateTime(entry.createdAt)} UZT</span>
@@ -337,38 +334,37 @@ function AdminConsole({ token }: { token: string }) {
             </div>
           )}
 
-          {/* VERIFIED GTIN COMPARABLES (LIVE PHASE 2/3 ADMIN API) */}
           {tab === 'comparables' && (
             <div className="space-y-5 animate-fade-up">
               {compErr && <Notice error>{compErr}</Notice>}
               {compMsg && <Notice>{compMsg}</Notice>}
 
               <form onSubmit={(e) => void verifyComparable(e)} className="tapora-surface grid gap-3 rounded-3xl p-5 sm:grid-cols-2 lg:grid-cols-4">
-                <input className="tapora-input font-mono text-xs" value={gtin} onChange={(e) => setGtin(e.target.value)} placeholder="Valid GTIN (8/12/13/14 digits)" required />
-                <input className="tapora-input" value={compName} onChange={(e) => setCompName(e.target.value)} placeholder="Verified product name" required />
-                <input className="tapora-input" value={packageLabel} onChange={(e) => setPackageLabel(e.target.value)} placeholder="Package (e.g. 1 L bottle)" required />
+                <input className="tapora-input font-mono text-xs" value={gtin} onChange={(e) => setGtin(e.target.value)} placeholder={t.admin.gtinPlaceholder} required />
+                <input className="tapora-input" value={compName} onChange={(e) => setCompName(e.target.value)} placeholder={t.admin.verifiedProductPlaceholder} required />
+                <input className="tapora-input" value={packageLabel} onChange={(e) => setPackageLabel(e.target.value)} placeholder={t.admin.packagePlaceholder} required />
                 <button type="submit" disabled={busy} className="tapora-btn-primary text-xs">
                   <PlusIcon size={15} />
-                  <span>Verify GTIN</span>
+                  <span>{t.admin.verifyGtinBtn}</span>
                 </button>
               </form>
 
               <form onSubmit={(e) => void mapProductToComparable(e)} className="tapora-surface grid gap-3 rounded-3xl p-5 sm:grid-cols-[1.2fr_1.2fr_auto]">
-                <input className="tapora-input font-mono text-xs" value={mapProductId} onChange={(e) => setMapProductId(e.target.value)} placeholder="Merchant Product UUID" required />
+                <input className="tapora-input font-mono text-xs" value={mapProductId} onChange={(e) => setMapProductId(e.target.value)} placeholder={t.admin.merchantProductUuidPlaceholder} required />
                 <select className="tapora-input" value={mapComparableId} onChange={(e) => setMapComparableId(e.target.value)}>
-                  <option value="">Clear mapping (null)</option>
+                  <option value="">{t.admin.clearMappingOption}</option>
                   {(comparables?.items ?? []).map((c) => (
                     <option key={c.id} value={c.id}>{c.name} · {c.packageLabel} ({c.gtin})</option>
                   ))}
                 </select>
                 <button type="submit" disabled={busy} className="tapora-btn-secondary text-xs">
                   <CheckIcon size={15} />
-                  <span>Map Product</span>
+                  <span>{t.admin.mapProductBtn}</span>
                 </button>
               </form>
 
               <div className="tapora-surface rounded-3xl p-5 space-y-3">
-                <h3 className="text-base font-bold">Verified Comparables ({comparables?.items.length ?? 0})</h3>
+                <h3 className="text-base font-bold">{t.admin.verifiedComparablesTitle} ({comparables?.items.length ?? 0})</h3>
                 <ul className="divide-y divide-[var(--border-color)] text-xs">
                   {(comparables?.items ?? []).map((c) => (
                     <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
@@ -388,7 +384,7 @@ function AdminConsole({ token }: { token: string }) {
             <div className="space-y-4 animate-fade-up">
               <ApiPendingBanner
                 title={t.admin.merchants}
-                detail="Global merchant onboarding remains operator-controlled. Observed active merchants from audit stream:"
+                detail={t.admin.merchantsNote}
                 endpoint="Operator provisioned"
               />
               <div className="tapora-surface rounded-3xl p-6 space-y-3">
@@ -398,7 +394,7 @@ function AdminConsole({ token }: { token: string }) {
                       <p className="font-bold">{m.name}</p>
                       <p className="font-mono text-xs text-[var(--text-muted)]">{m.id}</p>
                     </div>
-                    <span className="receipt-tag">{m.events} events</span>
+                    <span className="receipt-tag">{m.events} {t.admin.eventsLabel}</span>
                   </div>
                 ))}
               </div>
@@ -409,11 +405,11 @@ function AdminConsole({ token }: { token: string }) {
             <div className="space-y-4 animate-fade-up">
               <ApiPendingBanner
                 title={t.admin.users}
-                detail="Platform user directory remains managed via Supabase Auth + operator database process."
+                detail={t.admin.usersNote}
                 endpoint="Supabase Auth Admin"
               />
               <div className="tapora-surface rounded-3xl p-6 space-y-2 text-xs">
-                <p className="font-bold text-sm">Observed User Actors ({stats.userIds.length})</p>
+                <p className="text-sm font-bold">{t.admin.observedUsers} ({stats.userIds.length})</p>
                 {stats.userIds.map((uid) => (
                   <p key={uid} className="font-mono text-[var(--text-secondary)]">{uid}</p>
                 ))}
@@ -425,13 +421,13 @@ function AdminConsole({ token }: { token: string }) {
             <div className="space-y-4 animate-fade-up">
               <ApiPendingBanner
                 title={t.admin.terminals}
-                detail="Terminal key digests and activation remain operator-provisioned."
+                detail={t.admin.terminalsNote}
                 endpoint="Operator provisioned"
               />
               <div className="tapora-surface rounded-3xl p-6 space-y-2 text-xs">
-                <p className="font-bold text-sm">Observed Terminal Actors ({stats.terminalIds.length})</p>
+                <p className="text-sm font-bold">{t.admin.observedTerminals} ({stats.terminalIds.length})</p>
                 {stats.terminalIds.length === 0 ? (
-                  <p className="text-[var(--text-muted)]">No terminal-key ingestions in latest 50 events.</p>
+                  <p className="text-[var(--text-muted)]">{t.admin.noTerminalEvents}</p>
                 ) : (
                   stats.terminalIds.map((tid) => (
                     <p key={tid} className="font-mono text-[var(--text-secondary)]">{tid}</p>
@@ -442,11 +438,11 @@ function AdminConsole({ token }: { token: string }) {
           )}
 
           {tab === 'settings' && (
-            <div className="tapora-surface rounded-3xl p-6 space-y-2 text-sm text-[var(--text-secondary)] animate-fade-up">
-              <p><strong>Handoff TTL:</strong> 5 minutes (PostgreSQL clock enforced)</p>
+            <div className="tapora-surface rounded-3xl p-6 space-y-2.5 text-sm text-[var(--text-secondary)] animate-fade-up">
+              <p><strong>Handoff TTL:</strong> 5 min (PostgreSQL clock enforced)</p>
               <p><strong>Rate limits:</strong> 180 req/IP/min · 90 ingests · 45 handoffs · 12 claims · 60 writes · 12 exports</p>
-              <p><strong>Health endpoints:</strong> <code>/livez</code> and <code>/healthz</code></p>
-              <p><strong>Fiscal Mode:</strong> Non-fiscal pilot boundary active</p>
+              <p><strong>Health endpoints:</strong> <code>/livez</code> · <code>/healthz</code></p>
+              <p><strong>{t.nonFiscal}:</strong> {t.nonFiscalHint}</p>
             </div>
           )}
         </div>
@@ -460,8 +456,8 @@ createRoot(document.getElementById('root')!).render(
     section="Admin"
     wide
     hintEmail="admin@tapora.test"
-    title="Super Admin console"
-    description="Review platform audit events, verify GTIN comparables, and monitor pilot governance."
+    title="Super Admin"
+    description="Platforma audit jurnali, GTIN mahsulot taqqoslash va pilot nazorati."
   >
     {(session) => <AdminConsole token={session.access_token} />}
   </AuthWorkspace>,

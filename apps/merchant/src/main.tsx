@@ -124,7 +124,7 @@ function MerchantConsole({ token }: { token: string }) {
     { id: 'integrations', label: t.merchant.integrations, icon: <SettingsIcon size={16} /> },
   ];
 
-  const methodColors = ['#0E6B4B', '#1FB881', '#2B6CB0', '#D69E2E', '#805AD5', '#6C7F79'];
+  const methodColors = ['#065F46', '#10B981', '#34D399', '#DCC18A', '#2B6CB0', '#5C726A'];
 
   return (
     <div className="space-y-6">
@@ -151,7 +151,7 @@ function MerchantConsole({ token }: { token: string }) {
         }
       />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[235px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="hidden lg:block">
           <nav className="tapora-surface sticky top-20 space-y-1 rounded-3xl p-3" aria-label="Merchant sections">
             {navItems.map((item) => (
@@ -159,9 +159,9 @@ function MerchantConsole({ token }: { token: string }) {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
+                className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
                   tab === item.id
-                    ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                    ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -178,9 +178,9 @@ function MerchantConsole({ token }: { token: string }) {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-4 text-xs font-semibold ${
                 tab === item.id
-                  ? 'border-[var(--emerald)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                  ? 'border-[var(--emerald-bright)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
                   : 'border-[var(--border-color)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
               }`}
             >
@@ -213,8 +213,8 @@ function MerchantConsole({ token }: { token: string }) {
                         key={p}
                         type="button"
                         onClick={() => setPeriod(p)}
-                        className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-                          period === p ? 'bg-[var(--emerald)] text-white dark:text-[#071912]' : 'text-[var(--text-muted)]'
+                        className={`min-h-[38px] rounded-full px-3.5 text-xs font-bold transition ${
+                          period === p ? 'bg-[var(--emerald)] text-white' : 'text-[var(--text-muted)]'
                         }`}
                       >
                         {label}
@@ -223,16 +223,16 @@ function MerchantConsole({ token }: { token: string }) {
                   </div>
                   <input type="date" className="tapora-input w-auto py-1.5 text-xs" value={anchorDate} onChange={(e) => setAnchorDate(e.target.value)} />
                   <select className="tapora-input w-auto py-1.5 text-xs" value={storeFilter} onChange={(e) => setStoreFilter(e.target.value)}>
-                    <option value="">All branches</option>
+                    <option value="">{t.merchant.allBranches}</option>
                     {(branches?.items ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                   <select className="tapora-input w-auto py-1.5 text-xs" value={cashierFilter} onChange={(e) => setCashierFilter(e.target.value)}>
-                    <option value="">All cashiers</option>
+                    <option value="">{t.merchant.allCashiers}</option>
                     {(cashiers?.items ?? []).map((c) => <option key={c.userId} value={c.userId}>{c.userId.slice(0, 8)}…</option>)}
                   </select>
                 </div>
 
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => void downloadServerReport('xlsx')} className="tapora-btn-secondary text-xs">
                     <DownloadIcon size={14} />
                     <span>{t.downloadXlsx}</span>
@@ -250,19 +250,19 @@ function MerchantConsole({ token }: { token: string }) {
                 <>
                   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     <StatCard accent label={t.merchant.netSales} value={moneyBig(analytics.netSalesTiyin)} hint={`${analytics.startDate} → ${analytics.endDateExclusive}`} icon={<ChartIcon size={18} />} />
-                    <StatCard label={t.merchant.revenue} value={moneyBig(analytics.revenueTiyin)} hint={`${analytics.transactionCount} sales`} icon={<ReceiptIcon size={18} />} />
-                    <StatCard label={t.merchant.avgCheck} value={moneyBig(analytics.averageReceiptTiyin)} hint={`${analytics.refundCount} refunds`} icon={<UsersIcon size={18} />} />
+                    <StatCard label={t.merchant.revenue} value={moneyBig(analytics.revenueTiyin)} hint={`${analytics.transactionCount} ${t.merchant.salesCountSuffix}`} icon={<ReceiptIcon size={18} />} />
+                    <StatCard label={t.merchant.avgCheck} value={moneyBig(analytics.averageReceiptTiyin)} hint={`${analytics.refundCount} ${t.merchant.refundsCountSuffix}`} icon={<UsersIcon size={18} />} />
                     <StatCard label={t.merchant.refundsTotal} value={moneyBig(analytics.refundTiyin)} icon={<RefundIcon size={18} />} />
                   </div>
 
                   <div className="grid gap-6 xl:grid-cols-2">
                     <div className="tapora-surface rounded-3xl p-6 space-y-4">
-                      <h3 className="text-base font-bold">Payment Methods</h3>
+                      <h3 className="text-base font-bold">{t.merchant.paymentMethodsTitle}</h3>
                       <DonutChart
                         slices={analytics.paymentMethods.map((m, i) => ({
                           label: m.paymentMethod,
                           value: Math.max(0, Number(BigInt(m.netSalesTiyin))),
-                          color: methodColors[i % methodColors.length] ?? '#0E6B4B',
+                          color: methodColors[i % methodColors.length] ?? '#065F46',
                         }))}
                         centerLabel={t.merchant.netSales}
                         centerValue={moneyBig(analytics.netSalesTiyin)}
@@ -271,28 +271,27 @@ function MerchantConsole({ token }: { token: string }) {
                     </div>
 
                     <div className="tapora-surface rounded-3xl p-6 space-y-4">
-                      <h3 className="text-base font-bold">Top Products</h3>
+                      <h3 className="text-base font-bold">{t.merchant.topProductsTitle}</h3>
                       <BarTrendChart
                         data={analytics.products.slice(0, 8).map((p) => ({
                           label: p.name,
                           value: Number(BigInt(p.revenueTiyin)),
                         }))}
                         formatValue={(v) => moneyBig(v)}
-                        emptyLabel="No product sales in period"
+                        emptyLabel={t.merchant.noProductSales}
                       />
                     </div>
                   </div>
                 </>
               )}
 
-              {/* Preserved Recent receipts card for Phase 1-3 E2E parity + quick view */}
               <section className="tapora-surface rounded-3xl p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-lg font-bold">{t.merchant.transactions}</h2>
                   <NonFiscal />
                 </div>
                 {!receipts ? <SkeletonList rows={2} /> : receipts.length === 0 ? (
-                  <Notice>No receipts yet.</Notice>
+                  <Notice>{t.merchant.noReceiptsYet}</Notice>
                 ) : (
                   <ul className="divide-y divide-[var(--border-color)]">
                     {receipts.slice(0, 10).map((r) => (
@@ -322,19 +321,19 @@ function MerchantConsole({ token }: { token: string }) {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-lg font-bold">{t.merchant.transactions}</h2>
                 <div className="relative w-full sm:w-72">
-                  <SearchIcon size={15} className="pointer-events-none absolute top-3 left-3.5 text-[var(--text-muted)]" />
-                  <input className="tapora-input pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`${t.search}…`} />
+                  <SearchIcon size={15} className="pointer-events-none absolute top-3.5 left-3.5 text-[var(--text-muted)]" />
+                  <input className="tapora-input pl-10" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`${t.search}…`} />
                 </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-[var(--border-color)] text-xs text-[var(--text-muted)]">
                     <tr>
-                      <th className="py-3 pr-3">Sale ID</th>
-                      <th className="py-3 pr-3">Branch</th>
-                      <th className="py-3 pr-3">Date (UZT)</th>
-                      <th className="py-3 pr-3">Status</th>
-                      <th className="py-3 text-right">Amount</th>
+                      <th className="py-3 pr-3">{t.merchant.saleIdCol}</th>
+                      <th className="py-3 pr-3">{t.merchant.branchCol}</th>
+                      <th className="py-3 pr-3">{t.merchant.dateCol}</th>
+                      <th className="py-3 pr-3">{t.merchant.statusCol}</th>
+                      <th className="py-3 text-right">{t.merchant.amountCol}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-color)]">
@@ -372,8 +371,8 @@ createRoot(document.getElementById('root')!).render(
     section="Merchant"
     wide
     hintEmail="owner@tapora.test"
-    title="Merchant dashboard"
-    description="Real-time non-fiscal analytics, catalog, branches, refunds, loyalty, and Telegram reports."
+    title="Biznes boshqaruv paneli"
+    description="Savdo tahlili, mahsulotlar katalogi, filiallar, ombor, qaytarishlar va Telegram hisobotlari."
   >
     {(session) => <MerchantConsole token={session.access_token} />}
   </AuthWorkspace>,

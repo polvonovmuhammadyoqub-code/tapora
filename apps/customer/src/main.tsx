@@ -35,7 +35,11 @@ createRoot(document.getElementById('root')!).render(
       ) : detailId ? (
         <ReceiptDetailView accessToken={session.access_token} id={detailId} />
       ) : (
-        <CustomerDashboard accessToken={session.access_token} userId={session.user.id} />
+        <CustomerDashboard
+          accessToken={session.access_token}
+          userId={session.user.id}
+          userEmail={session.user.email}
+        />
       )
     }
   </AuthWorkspace>,

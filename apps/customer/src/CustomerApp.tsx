@@ -4,7 +4,7 @@ import {
   claimTokenPattern, receiptUpdatedEvent,
   type ClaimChannel, type CustomerReceiptDetail, type CustomerReceiptSummary,
   type MutationResult, type Paged, type PaperSavingsResponse, type PaymentMethod,
-  type Profile, type SpendingCategoryRef,
+  type Profile, type SpendingCategoryRef, type SpendingSummary,
 } from '@tapora/shared';
 import { BarTrendChart } from '@tapora/shared/charts';
 import { downloadCsv } from '@tapora/shared/export';
@@ -12,11 +12,12 @@ import { useI18n } from '@tapora/shared/i18n';
 import {
   ArrowLeftIcon, ChartIcon, CheckIcon, ChecklistIcon, DownloadIcon, GiftIcon, HomeIcon,
   LeafIcon, NfcIcon, PrintIcon, QrIcon, ReceiptIcon, RefreshIcon, SearchIcon,
-  ShieldIcon, SparklesIcon, TagIcon, UserIcon, UsersIcon, WalletIcon,
+  ShieldIcon, SparklesIcon, StoreIcon, TagIcon, UserIcon, UsersIcon, WalletIcon,
 } from '@tapora/shared/icons';
 import {
-  CopyButton, EmptyState, NonFiscal, Notice, SkeletonList, StatCard,
-  downloadAuthenticatedFile, errorText, mutate, request, useResource, useTheme, type ThemeMode,
+  CopyButton, EmptyState, LanguageSwitch, NonFiscal, Notice, SkeletonList,
+  addDaysYmd, downloadAuthenticatedFile, errorText, mutate, request, todayTashkentDate,
+  useResource, useTheme, type ThemeMode,
 } from '@tapora/shared/ui';
 import {
   AnalyticsSection, AssistantSection, EcoSection, FamilySection, LoyaltySection,
@@ -24,21 +25,9 @@ import {
 } from './CustomerSections';
 import { LandingPage } from './LandingPage';
 
-export type CustomerTab =
-  | 'home'
-  | 'wallet'
-  | 'claim'
-  | 'analytics'
-  | 'warranties'
-  | 'loyalty'
-  | 'prices'
-  | 'lists'
-  | 'family'
-  | 'offers'
-  | 'assistant'
-  | 'eco'
-  | 'profile'
-  | 'landing';
+export type PrimaryCustomerTab = 'home' | 'wallet' | 'analytics' | 'profile';
+export type WalletSubView = 'list' | 'claim' | 'warranties' | 'lists' | 'family' | 'prices';
+export type AnalyticsSubView = 'spending' | 'eco' | 'loyalty' | 'offers' | 'assistant';
 
 export function ClaimView({
   channel,
@@ -89,7 +78,7 @@ export function ClaimView({
 
   if (channel === 'QR' && !suppliedToken) {
     return (
-      <div className="tapora-surface max-w-xl space-y-4 rounded-3xl p-6">
+      <div className="tapora-surface mx-auto max-w-xl space-y-4 rounded-3xl p-6">
         <Notice>{t.customer.scanPrompt}</Notice>
         <a className="tapora-btn-secondary w-fit" href="/">
           <span>{t.customer.backToWallet}</span>
@@ -99,10 +88,10 @@ export function ClaimView({
   }
 
   return (
-    <form className="tapora-surface max-w-xl space-y-5 rounded-3xl p-6 sm:p-8" onSubmit={(event) => void save(event)}>
-      <div className="flex items-center justify-between gap-3">
+    <form className="tapora-surface mx-auto max-w-xl space-y-5 rounded-3xl p-6 sm:p-8" onSubmit={(event) => void save(event)}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--bg-emerald-soft)] text-[var(--emerald)]">
+          <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]">
             {channel === 'NFC' ? <NfcIcon size={22} /> : <QrIcon size={22} />}
           </span>
           <div>
@@ -235,13 +224,13 @@ export function ReceiptDetailView({
 
       {data && (
         <article className="tapora-surface receipt-paper-edge overflow-hidden rounded-3xl">
-          <div className="bg-gradient-to-r from-[#093d2d] to-[#0e6b4b] p-6 text-white sm:p-8">
+          <div className="bg-gradient-to-br from-[#065F46] to-[#071B16] p-6 text-[#F7F5EF] sm:p-8">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#c9f27b]">TAPORA</p>
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#DCC18A]">TAPORA</p>
                 <h2 className="mt-1 text-2xl font-bold">{data.merchantName}</h2>
-                <p className="mt-1 text-sm text-emerald-100/90">{data.storeName}</p>
-                <p className="mt-0.5 text-xs text-emerald-100/75">
+                <p className="mt-1 text-sm text-[#F7F5EF]/85">{data.storeName}</p>
+                <p className="mt-0.5 text-xs text-[#F7F5EF]/70">
                   {dateTime(data.occurredAt)} · UZT · {data.paymentMethod}
                 </p>
               </div>
@@ -249,9 +238,9 @@ export function ReceiptDetailView({
             </div>
           </div>
 
-          <div className="p-6 sm:p-8 space-y-5">
+          <div className="space-y-5 p-6 sm:p-8">
             {cats && (
-              <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--bg-subtle)] p-3 text-xs">
+              <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--bg-subtle)] p-3.5 text-xs">
                 <span className="font-semibold text-[var(--text-secondary)]">{t.customer.categories}</span>
                 <select
                   className="tapora-input w-auto min-w-[180px] py-1.5 text-xs"
@@ -286,7 +275,7 @@ export function ReceiptDetailView({
             <div className="space-y-2 border-t-2 border-[var(--text-primary)]/15 pt-4">
               <div className="flex items-baseline justify-between">
                 <span className="text-sm font-semibold text-[var(--text-secondary)]">{t.customer.total}</span>
-                <strong className="tabular-nums text-2xl font-extrabold text-[var(--emerald)]">
+                <strong className="tabular-nums text-2xl font-extrabold text-[var(--emerald)] dark:text-[var(--mint)]">
                   {money(data.totalTiyin)}
                 </strong>
               </div>
@@ -318,13 +307,18 @@ export function ReceiptDetailView({
 export function CustomerDashboard({
   accessToken,
   userId,
+  userEmail,
 }: {
   accessToken: string;
   userId: string;
+  userEmail?: string;
 }) {
-  const { t, money, dateTime, shortDate } = useI18n();
+  const { t, money, moneyBig, dateTime, shortDate } = useI18n();
   const { mode, setMode } = useTheme();
-  const [tab, setTab] = useState<CustomerTab>('home');
+  const [tab, setTab] = useState<PrimaryCustomerTab>('home');
+  const [walletView, setWalletView] = useState<WalletSubView>('list');
+  const [analyticsView, setAnalyticsView] = useState<AnalyticsSubView>('spending');
+  const [showLandingPreview, setShowLandingPreview] = useState(false);
   const [revision, setRevision] = useState(0);
 
   // Server-side filters + pagination
@@ -344,8 +338,17 @@ export function CustomerDashboard({
   if (categoryId) queryParams.set('categoryId', categoryId);
   if (paymentMethod) queryParams.set('paymentMethod', paymentMethod);
 
+  const today = todayTashkentDate();
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const tomorrow = addDaysYmd(today, 1);
+
   const { data: receiptsPage, error } = useResource<Paged<CustomerReceiptSummary>>(
     `/customer/receipts?${queryParams.toString()}`,
+    accessToken,
+    revision,
+  );
+  const { data: monthlySpending } = useResource<SpendingSummary>(
+    `/customer/spending?from=${monthStart}&to=${tomorrow}`,
     accessToken,
     revision,
   );
@@ -353,7 +356,6 @@ export function CustomerDashboard({
   const { data: paperSavings } = useResource<PaperSavingsResponse>('/customer/paper-savings', accessToken, revision);
   const { data: profile } = useResource<Profile>('/me', accessToken);
 
-  // Hydrate up to 15 owned receipt details for catalog SKU price history + local assistant
   const [detailsMap, setDetailsMap] = useState<Record<string, CustomerReceiptDetail>>({});
   const attemptedHydration = useRef(new Set<string>());
   const list = useMemo(() => receiptsPage?.items ?? [], [receiptsPage]);
@@ -371,14 +373,13 @@ export function CustomerDashboard({
           const detail = await request<CustomerReceiptDetail>(`/customer/receipts/${summary.id}`, accessToken);
           if (active) setDetailsMap((prev) => ({ ...prev, [summary.id]: detail }));
         } catch {
-          // ignore
+          // ignore hydration errors
         }
       }
     })();
     return () => { active = false; };
   }, [accessToken, list]);
 
-  // Real-time Socket.IO invalidation
   useEffect(() => {
     const socket = io({ auth: { accessToken }, transports: ['websocket'] });
     const refresh = () => setRevision((v) => v + 1);
@@ -395,7 +396,6 @@ export function CustomerDashboard({
     };
   }, [accessToken]);
 
-  // Inline NFC pairing
   const [pairCode, setPairCode] = useState('');
   const [pairBusy, setPairBusy] = useState(false);
   const [pairError, setPairError] = useState('');
@@ -403,7 +403,6 @@ export function CustomerDashboard({
 
   const detailsList = useMemo(() => Object.values(detailsMap), [detailsMap]);
   const totalSpentTiyin = useMemo(() => list.reduce((s, r) => s + r.totalTiyin, 0), [list]);
-  const avgReceiptTiyin = list.length > 0 ? Math.round(totalSpentTiyin / list.length) : 0;
 
   const spendSeries = useMemo(() => {
     const buckets = new Map<string, number>();
@@ -414,33 +413,19 @@ export function CustomerDashboard({
     return Array.from(buckets.entries()).slice(-10).map(([label, value]) => ({ label, value }));
   }, [list, shortDate]);
 
-  if (tab === 'landing') {
+  const displayName = userEmail ? userEmail.split('@')[0] : '';
+
+  if (showLandingPreview) {
     return (
       <div className="space-y-4">
-        <button type="button" onClick={() => setTab('home')} className="tapora-btn-secondary text-xs">
+        <button type="button" onClick={() => setShowLandingPreview(false)} className="tapora-btn-secondary text-xs">
           <ArrowLeftIcon size={15} />
           <span>{t.customer.home}</span>
         </button>
-        <LandingPage isAuthenticated onContinueToApp={() => setTab('home')} />
+        <LandingPage isAuthenticated onContinueToApp={() => setShowLandingPreview(false)} />
       </div>
     );
   }
-
-  const navItems: Array<{ id: CustomerTab; label: string; icon: ReactNode }> = [
-    { id: 'home', label: t.customer.home, icon: <HomeIcon size={16} /> },
-    { id: 'wallet', label: t.customer.wallet, icon: <WalletIcon size={16} /> },
-    { id: 'claim', label: t.customer.claim, icon: <QrIcon size={16} /> },
-    { id: 'analytics', label: t.customer.analytics, icon: <ChartIcon size={16} /> },
-    { id: 'warranties', label: t.customer.warranties, icon: <ShieldIcon size={16} /> },
-    { id: 'lists', label: t.customer.lists, icon: <ChecklistIcon size={16} /> },
-    { id: 'prices', label: t.customer.prices, icon: <TagIcon size={16} /> },
-    { id: 'family', label: t.customer.family, icon: <UsersIcon size={16} /> },
-    { id: 'loyalty', label: t.customer.loyalty, icon: <GiftIcon size={16} /> },
-    { id: 'offers', label: t.customer.offers, icon: <SparklesIcon size={16} /> },
-    { id: 'assistant', label: t.customer.assistant, icon: <SparklesIcon size={16} /> },
-    { id: 'eco', label: t.customer.eco, icon: <LeafIcon size={16} /> },
-    { id: 'profile', label: t.customer.profile, icon: <UserIcon size={16} /> },
-  ];
 
   async function redeemInlineNfc(event: FormEvent) {
     event.preventDefault();
@@ -485,401 +470,555 @@ export function CustomerDashboard({
     }
   }
 
-  return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-      <aside className="hidden lg:block">
-        <nav className="tapora-surface sticky top-20 space-y-1 rounded-3xl p-3" aria-label="Customer sections">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
-                tab === item.id
-                  ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {item.icon}
-              <span className="truncate">{item.label}</span>
-            </button>
-          ))}
-        </nav>
-      </aside>
+  function openWalletSub(sub: WalletSubView) {
+    setTab('wallet');
+    setWalletView(sub);
+  }
 
-      <div className="no-scrollbar flex min-w-0 max-w-full gap-2 overflow-x-auto pb-1 lg:hidden">
-        {navItems.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
-              tab === item.id
-                ? 'border-[var(--emerald)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
-                : 'border-[var(--border-color)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-            }`}
-          >
-            {item.icon}
-            <span>{item.label}</span>
-          </button>
-        ))}
+  function openAnalyticsSub(sub: AnalyticsSubView) {
+    setTab('analytics');
+    setAnalyticsView(sub);
+  }
+
+  const bottomNav: Array<{ id: PrimaryCustomerTab; label: string; icon: ReactNode }> = [
+    { id: 'home', label: t.customer.home, icon: <HomeIcon size={20} /> },
+    { id: 'wallet', label: t.customer.navReceipts, icon: <ReceiptIcon size={20} /> },
+    { id: 'analytics', label: t.customer.navAnalytics, icon: <ChartIcon size={20} /> },
+    { id: 'profile', label: t.customer.navProfile, icon: <UserIcon size={20} /> },
+  ];
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      {/* Desktop Top Segmented Nav (Customer-only, NO staff/admin links) */}
+      <div className="hidden items-center justify-between gap-4 lg:flex">
+        <nav className="tapora-surface inline-flex items-center gap-1 rounded-full p-1.5" aria-label="Wallet navigation">
+          {bottomNav.map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`inline-flex min-h-[42px] items-center gap-2 rounded-full px-5 text-xs font-bold transition ${
+                  active
+                    ? 'bg-gradient-to-r from-[#10B981] to-[#065F46] text-[#F7F5EF] shadow-md'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <button
+          type="button"
+          onClick={() => openWalletSub('claim')}
+          className="tapora-btn-primary text-xs"
+        >
+          <QrIcon size={16} />
+          <span>{t.customer.claim}</span>
+        </button>
       </div>
 
-      <div className="min-w-0 space-y-6">
-        {error && (
-          <Notice
-            error
-            action={
-              <button type="button" onClick={() => setRevision((v) => v + 1)} className="tapora-btn-secondary text-xs">
-                <RefreshIcon size={14} />
-                <span>{t.retry}</span>
-              </button>
-            }
-          >
-            {error}
-          </Notice>
-        )}
+      {error && (
+        <Notice
+          error
+          action={
+            <button type="button" onClick={() => setRevision((v) => v + 1)} className="tapora-btn-secondary text-xs">
+              <RefreshIcon size={14} />
+              <span>{t.retry}</span>
+            </button>
+          }
+        >
+          {error}
+        </Notice>
+      )}
 
-        {/* HOME DASHBOARD */}
-        {tab === 'home' && (
-          <div className="space-y-6 animate-fade-up">
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <StatCard
-                accent
-                label={t.customer.totalSpent}
-                value={money(totalSpentTiyin)}
-                hint={`${list.length} ${t.customer.savedReceipts.toLowerCase()}`}
-                icon={<WalletIcon size={18} />}
-              />
-              <StatCard
-                label={t.customer.savedReceipts}
-                value={String(paperSavings?.digitalReceiptCount ?? list.length)}
-                hint={t.nonFiscal}
-                icon={<ReceiptIcon size={18} />}
-              />
-              <StatCard label={t.customer.avgReceipt} value={money(avgReceiptTiyin)} icon={<ChartIcon size={18} />} />
-              <StatCard
-                label={t.customer.paperSaved}
-                value={paperSavings ? `${(paperSavings.potentialPaperLengthMm / 1000).toFixed(2)} m` : '—'}
-                icon={<LeafIcon size={18} />}
-              />
+      {/* 1. BOSH SAHIFA (HOME) */}
+      {tab === 'home' && (
+        <div className="space-y-6 animate-fade-up">
+          {/* Personalized Greeting + Monthly Spending Banking Card */}
+          <section className="tapora-hero-card relative overflow-hidden rounded-[2rem] p-6 sm:p-8">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#DCC18A]">
+                  {t.customer.greeting}{displayName ? `, ${displayName}` : ''}
+                </p>
+                <p className="text-xs text-[#F7F5EF]/75">{t.customer.monthlyOverview}</p>
+                <p className="tabular-nums pt-1 text-3xl font-extrabold tracking-tight sm:text-4xl">
+                  {monthlySpending ? moneyBig(monthlySpending.netTiyin) : money(totalSpentTiyin)}
+                </p>
+              </div>
+              <NonFiscal />
             </div>
 
-            <div className="flex flex-wrap gap-2.5">
-              <button type="button" onClick={() => setTab('claim')} className="tapora-btn-primary text-xs">
-                <QrIcon size={15} />
-                <span>{t.customer.claim}</span>
-              </button>
-              <button type="button" onClick={() => setTab('analytics')} className="tapora-btn-secondary text-xs">
-                <ChartIcon size={15} />
-                <span>{t.customer.analytics}</span>
-              </button>
-              <button type="button" onClick={() => setTab('warranties')} className="tapora-btn-secondary text-xs">
-                <ShieldIcon size={15} />
-                <span>{t.customer.warranties}</span>
-              </button>
-              <button type="button" onClick={() => setTab('family')} className="tapora-btn-secondary text-xs">
-                <UsersIcon size={15} />
-                <span>{t.customer.family}</span>
-              </button>
+            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-white/10 bg-white/10 px-4 py-3 backdrop-blur-md">
+                <span className="text-[11px] text-[#F7F5EF]/70">{t.customer.savedReceipts}</span>
+                <p className="tabular-nums mt-0.5 text-lg font-extrabold">{paperSavings?.digitalReceiptCount ?? list.length}</p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-white/10 px-4 py-3 backdrop-blur-md">
+                <span className="text-[11px] text-[#F7F5EF]/70">{t.customer.paperSaved}</span>
+                <p className="tabular-nums mt-0.5 text-lg font-extrabold">
+                  {paperSavings ? `${(paperSavings.potentialPaperLengthMm / 1000).toFixed(2)} m` : '—'}
+                </p>
+              </div>
+              <div className="col-span-2 rounded-2xl border border-white/10 bg-white/10 px-4 py-3 backdrop-blur-md sm:col-span-1">
+                <span className="text-[11px] text-[#F7F5EF]/70">{t.customer.navAnalytics}</span>
+                <p className="tabular-nums mt-0.5 text-lg font-extrabold">
+                  {monthlySpending ? `${monthlySpending.receiptCount} ${t.customer.receiptsWord}` : `${list.length} ${t.customer.receiptsWord}`}
+                </p>
+              </div>
             </div>
+          </section>
 
-            {!receiptsPage && !error && <SkeletonList rows={3} />}
+          {/* Mobile-banking Quick Action Strip */}
+          <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
+            <button type="button" onClick={() => openWalletSub('claim')} className="tapora-btn-primary shrink-0 text-xs">
+              <QrIcon size={15} />
+              <span>{t.customer.claim}</span>
+            </button>
+            <button type="button" onClick={() => openWalletSub('warranties')} className="tapora-btn-secondary shrink-0 text-xs">
+              <ShieldIcon size={15} />
+              <span>{t.customer.warranties}</span>
+            </button>
+            <button type="button" onClick={() => openWalletSub('lists')} className="tapora-btn-secondary shrink-0 text-xs">
+              <ChecklistIcon size={15} />
+              <span>{t.customer.lists}</span>
+            </button>
+            <button type="button" onClick={() => openWalletSub('family')} className="tapora-btn-secondary shrink-0 text-xs">
+              <UsersIcon size={15} />
+              <span>{t.customer.family}</span>
+            </button>
+            <button type="button" onClick={() => openAnalyticsSub('loyalty')} className="tapora-btn-secondary shrink-0 text-xs">
+              <GiftIcon size={15} />
+              <span>{t.customer.loyalty}</span>
+            </button>
+          </div>
 
-            {receiptsPage && list.length === 0 && (
-              <EmptyState
-                icon={<ReceiptIcon size={26} />}
-                title={t.customer.noReceipts}
-                description={t.customer.noReceiptsHint}
-                action={
-                  <a href="/pair" className="tapora-btn-primary">
-                    <NfcIcon size={16} />
-                    <span>{t.customer.enterPairCode}</span>
-                  </a>
-                }
-              />
-            )}
+          {!receiptsPage && !error && <SkeletonList rows={3} />}
 
-            {receiptsPage && list.length > 0 && (
-              <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-                <section className="tapora-surface rounded-3xl p-5 sm:p-6 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold">{t.customer.recentReceipts}</h2>
-                    <button type="button" onClick={() => setTab('wallet')} className="text-xs font-bold text-[var(--emerald)] hover:underline">
-                      {t.customer.viewAll} →
-                    </button>
-                  </div>
-                  <ul className="divide-y divide-[var(--border-color)]">
-                    {list.slice(0, 6).map((r) => (
-                      <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-1">
+          {receiptsPage && list.length === 0 && (
+            <EmptyState
+              icon={<ReceiptIcon size={26} />}
+              title={t.customer.noReceipts}
+              description={t.customer.noReceiptsHint}
+              action={
+                <a href="/pair" className="tapora-btn-primary">
+                  <NfcIcon size={16} />
+                  <span>{t.customer.enterPairCode}</span>
+                </a>
+              }
+            />
+          )}
+
+          {receiptsPage && list.length > 0 && (
+            <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+              <section className="tapora-surface rounded-3xl p-5 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-bold">{t.customer.recentReceipts}</h2>
+                  <button
+                    type="button"
+                    onClick={() => openWalletSub('list')}
+                    className="min-h-[40px] px-2 text-xs font-bold text-[var(--emerald)] hover:underline dark:text-[var(--mint)]"
+                  >
+                    {t.customer.viewAll} →
+                  </button>
+                </div>
+
+                <ul className="divide-y divide-[var(--border-color)]">
+                  {list.slice(0, 6).map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-1">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]">
+                          <StoreIcon size={18} />
+                        </span>
                         <div className="min-w-0">
-                          <a href={`/receipt/${r.id}`} className="font-bold text-[var(--text-primary)] hover:text-[var(--emerald)] hover:underline">
+                          <a href={`/receipt/${r.id}`} className="block truncate font-bold text-[var(--text-primary)] hover:text-[var(--emerald)] hover:underline dark:hover:text-[var(--mint)]">
                             {r.merchantName}
                           </a>
-                          <p className="text-xs text-[var(--text-muted)]">
+                          <p className="truncate text-xs text-[var(--text-muted)]">
                             {r.storeName} · {dateTime(r.occurredAt)} · {r.paymentMethod}
                             {r.category ? ` · ${r.category.name}` : ''}
                           </p>
                         </div>
-                        <div className="flex items-center gap-2.5">
-                          <NonFiscal />
-                          <strong className="tabular-nums text-sm font-bold">{money(r.totalTiyin)}</strong>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-
-                <section className="tapora-surface rounded-3xl p-5 sm:p-6 space-y-4">
-                  <h2 className="text-lg font-bold">{t.customer.analytics}</h2>
-                  <BarTrendChart data={spendSeries} formatValue={money} emptyLabel={t.customer.noReceipts} height={175} />
-                </section>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* DIGITAL WALLET WITH SERVER-SIDE SEARCH, FILTERS & PAGINATION */}
-        {tab === 'wallet' && (
-          <div className="space-y-5 animate-fade-up">
-            <div className="tapora-surface rounded-3xl p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-xl font-bold">{t.customer.wallet}</h2>
-                <button
-                  type="button"
-                  disabled={list.length === 0}
-                  onClick={() =>
-                    downloadCsv(
-                      'tapora-receipts',
-                      ['ID', 'Merchant', 'Store', 'OccurredAt', 'Payment', 'Category', 'TotalUZS', 'NonFiscal'],
-                      list.map((r) => [
-                        r.id, r.merchantName, r.storeName, r.occurredAt, r.paymentMethod,
-                        r.category?.name ?? '', r.totalTiyin / 100, true,
-                      ]),
-                    )
-                  }
-                  className="tapora-btn-secondary text-xs"
-                >
-                  <DownloadIcon size={14} />
-                  <span>{t.downloadCsv}</span>
-                </button>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                <div className="relative lg:col-span-2">
-                  <SearchIcon size={15} className="pointer-events-none absolute top-3 left-3.5 text-[var(--text-muted)]" />
-                  <input
-                    className="tapora-input pl-9"
-                    value={q}
-                    onChange={(e) => { setQ(e.target.value); setPage(1); }}
-                    placeholder={`${t.search} (merchant, item, sale ID)…`}
-                    aria-label={t.search}
-                  />
-                </div>
-                <select
-                  className="tapora-input"
-                  value={categoryId}
-                  onChange={(e) => { setCategoryId(e.target.value); setPage(1); }}
-                >
-                  <option value="">{t.customer.categories}: {t.all}</option>
-                  {(categories?.items ?? []).map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-                <select
-                  className="tapora-input"
-                  value={paymentMethod}
-                  onChange={(e) => { setPaymentMethod(e.target.value as '' | PaymentMethod); setPage(1); }}
-                >
-                  <option value="">{t.cashier.paymentMethod}: {t.all}</option>
-                  {(['CASH', 'CARD', 'TRANSFER', 'WALLET', 'OTHER', 'UNKNOWN'] as PaymentMethod[]).map((pm) => (
-                    <option key={pm} value={pm}>{pm}</option>
-                  ))}
-                </select>
-                <div className="flex gap-2">
-                  <input
-                    type="date"
-                    className="tapora-input text-xs"
-                    value={fromDate}
-                    onChange={(e) => { setFromDate(e.target.value); setPage(1); }}
-                    aria-label="From date"
-                  />
-                  <input
-                    type="date"
-                    className="tapora-input text-xs"
-                    value={toDate}
-                    onChange={(e) => { setToDate(e.target.value); setPage(1); }}
-                    aria-label="To date"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {!receiptsPage ? (
-              <SkeletonList rows={5} />
-            ) : list.length === 0 ? (
-              <EmptyState
-                icon={<SearchIcon size={24} />}
-                title={t.customer.noReceipts}
-                description={t.customer.noReceiptsHint}
-                action={<a href="/pair" className="tapora-btn-primary text-xs">{t.customer.enterPairCode}</a>}
-              />
-            ) : (
-              <>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {list.map((r) => (
-                    <div key={r.id} className="tapora-surface flex flex-col justify-between gap-3 rounded-3xl p-5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <a href={`/receipt/${r.id}`} className="block truncate text-base font-bold text-[var(--text-primary)] hover:text-[var(--emerald)] hover:underline">
-                            {r.merchantName}
-                          </a>
-                          <p className="text-xs text-[var(--text-muted)]">{r.storeName} · {r.paymentMethod}</p>
-                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5">
                         <NonFiscal />
+                        <strong className="tabular-nums text-sm font-extrabold">{money(r.totalTiyin)}</strong>
                       </div>
-                      {r.category && <span className="receipt-tag w-fit">{r.category.name}</span>}
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)] pt-3">
-                        <span className="text-xs text-[var(--text-muted)]">{dateTime(r.occurredAt)}</span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void downloadAuthenticatedFile(`/customer/receipts/${r.id}/pdf`, accessToken, `tapora-receipt-${r.id}.pdf`)}
-                            className="rounded-lg border border-[var(--border-color)] px-2 py-1 text-xs font-semibold hover:border-[var(--emerald)]"
-                            title={t.downloadPdf}
-                          >
-                            PDF
-                          </button>
-                          <strong className="tabular-nums text-base font-extrabold text-[var(--emerald)]">
-                            {money(r.totalTiyin)}
-                          </strong>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              <section className="tapora-surface rounded-3xl p-5 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-bold">{t.customer.analytics}</h2>
+                  <button
+                    type="button"
+                    onClick={() => openAnalyticsSub('spending')}
+                    className="min-h-[40px] px-2 text-xs font-bold text-[var(--emerald)] hover:underline dark:text-[var(--mint)]"
+                  >
+                    {t.customer.viewAll} →
+                  </button>
+                </div>
+                <BarTrendChart data={spendSeries} formatValue={money} emptyLabel={t.customer.noReceipts} height={185} />
+              </section>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. CHEKLAR (RECEIPTS & TOOLS) */}
+      {tab === 'wallet' && (
+        <div className="space-y-5 animate-fade-up">
+          <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+            {(
+              [
+                { id: 'list', label: t.customer.wallet, icon: <WalletIcon size={15} /> },
+                { id: 'claim', label: t.customer.claim, icon: <QrIcon size={15} /> },
+                { id: 'warranties', label: t.customer.warranties, icon: <ShieldIcon size={15} /> },
+                { id: 'lists', label: t.customer.lists, icon: <ChecklistIcon size={15} /> },
+                { id: 'family', label: t.customer.family, icon: <UsersIcon size={15} /> },
+                { id: 'prices', label: t.customer.prices, icon: <TagIcon size={15} /> },
+              ] as const
+            ).map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setWalletView(sub.id)}
+                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-4 text-xs font-bold transition ${
+                  walletView === sub.id
+                    ? 'border-[var(--emerald-bright)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
+                    : 'border-[var(--border-color)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {sub.icon}
+                <span>{sub.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {walletView === 'list' && (
+            <div className="space-y-5">
+              <div className="tapora-surface rounded-3xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-xl font-bold">{t.customer.wallet}</h2>
+                  <button
+                    type="button"
+                    disabled={list.length === 0}
+                    onClick={() =>
+                      downloadCsv(
+                        'tapora-receipts',
+                        ['ID', 'Merchant', 'Store', 'OccurredAt', 'Payment', 'Category', 'TotalUZS', 'NonFiscal'],
+                        list.map((r) => [
+                          r.id, r.merchantName, r.storeName, r.occurredAt, r.paymentMethod,
+                          r.category?.name ?? '', r.totalTiyin / 100, true,
+                        ]),
+                      )
+                    }
+                    className="tapora-btn-secondary text-xs"
+                  >
+                    <DownloadIcon size={14} />
+                    <span>{t.downloadCsv}</span>
+                  </button>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  <div className="relative lg:col-span-2">
+                    <SearchIcon size={15} className="pointer-events-none absolute top-3.5 left-3.5 text-[var(--text-muted)]" />
+                    <input
+                      className="tapora-input pl-10"
+                      value={q}
+                      onChange={(e) => { setQ(e.target.value); setPage(1); }}
+                      placeholder={t.customer.searchPlaceholder}
+                      aria-label={t.search}
+                    />
+                  </div>
+                  <select
+                    className="tapora-input"
+                    value={categoryId}
+                    onChange={(e) => { setCategoryId(e.target.value); setPage(1); }}
+                  >
+                    <option value="">{t.customer.categories}: {t.all}</option>
+                    {(categories?.items ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    className="tapora-input"
+                    value={paymentMethod}
+                    onChange={(e) => { setPaymentMethod(e.target.value as '' | PaymentMethod); setPage(1); }}
+                  >
+                    <option value="">{t.cashier.paymentMethod}: {t.all}</option>
+                    {(['CASH', 'CARD', 'TRANSFER', 'WALLET', 'OTHER', 'UNKNOWN'] as PaymentMethod[]).map((pm) => (
+                      <option key={pm} value={pm}>{pm}</option>
+                    ))}
+                  </select>
+                  <div className="flex gap-2">
+                    <input
+                      type="date"
+                      className="tapora-input text-xs"
+                      value={fromDate}
+                      onChange={(e) => { setFromDate(e.target.value); setPage(1); }}
+                      aria-label={t.customer.fromDate}
+                    />
+                    <input
+                      type="date"
+                      className="tapora-input text-xs"
+                      value={toDate}
+                      onChange={(e) => { setToDate(e.target.value); setPage(1); }}
+                      aria-label={t.customer.toDate}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {!receiptsPage ? (
+                <SkeletonList rows={5} />
+              ) : list.length === 0 ? (
+                <EmptyState
+                  icon={<SearchIcon size={24} />}
+                  title={t.customer.noReceipts}
+                  description={t.customer.noReceiptsHint}
+                  action={<a href="/pair" className="tapora-btn-primary text-xs">{t.customer.enterPairCode}</a>}
+                />
+              ) : (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {list.map((r) => (
+                      <div key={r.id} className="tapora-surface flex flex-col justify-between gap-3 rounded-3xl p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <a href={`/receipt/${r.id}`} className="block truncate text-base font-bold text-[var(--text-primary)] hover:text-[var(--emerald)] hover:underline dark:hover:text-[var(--mint)]">
+                              {r.merchantName}
+                            </a>
+                            <p className="text-xs text-[var(--text-muted)]">{r.storeName} · {r.paymentMethod}</p>
+                          </div>
+                          <NonFiscal />
+                        </div>
+                        {r.category && <span className="receipt-tag w-fit">{r.category.name}</span>}
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-color)] pt-3">
+                          <span className="text-xs text-[var(--text-muted)]">{dateTime(r.occurredAt)}</span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void downloadAuthenticatedFile(`/customer/receipts/${r.id}/pdf`, accessToken, `tapora-receipt-${r.id}.pdf`)}
+                              className="inline-flex min-h-[38px] items-center rounded-xl border border-[var(--border-color)] px-3 text-xs font-semibold hover:border-[var(--emerald-bright)]"
+                              title={t.downloadPdf}
+                            >
+                              PDF
+                            </button>
+                            <strong className="tabular-nums text-base font-extrabold text-[var(--emerald)] dark:text-[var(--mint)]">
+                              {money(r.totalTiyin)}
+                            </strong>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-                <div className="flex items-center justify-between">
-                  <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="tapora-btn-secondary text-xs">
-                    ← Prev
-                  </button>
-                  <span className="text-xs font-semibold text-[var(--text-muted)]">Page {page}</span>
-                  <button type="button" disabled={!receiptsPage.hasMore} onClick={() => setPage((p) => p + 1)} className="tapora-btn-secondary text-xs">
-                    Next →
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* QR & NFC CLAIMING */}
-        {tab === 'claim' && (
-          <div className="grid gap-6 lg:grid-cols-2 animate-fade-up">
-            <form className="tapora-surface space-y-4 rounded-3xl p-6" onSubmit={(e) => void redeemInlineNfc(e)}>
-              <div className="flex items-center gap-3">
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--bg-emerald-soft)] text-[var(--emerald)]">
-                  <NfcIcon size={20} />
-                </span>
-                <div>
-                  <h2 className="text-lg font-bold">{t.customer.pairTitle}</h2>
-                  <p className="text-xs text-[var(--text-muted)]">{t.customer.claimNote}</p>
-                </div>
-              </div>
-              <input
-                className="tapora-input font-mono text-xs"
-                value={pairCode}
-                onChange={(e) => setPairCode(e.target.value)}
-                placeholder={t.customer.pairPlaceholder}
-                required
-              />
-              {pairError && <Notice error>{pairError}</Notice>}
-              <div className="flex flex-wrap gap-2">
-                <button type="submit" disabled={pairBusy} className="tapora-btn-primary text-xs">
-                  {pairBusy ? t.customer.saving : t.customer.saveReceipt}
-                </button>
-                <a href="/pair" className="tapora-btn-secondary text-xs">/pair</a>
-              </div>
-            </form>
-
-            <div className="tapora-surface space-y-4 rounded-3xl p-6">
-              <div className="flex items-center gap-3">
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--bg-mint-soft)] text-[var(--emerald)]">
-                  <QrIcon size={20} />
-                </span>
-                <div>
-                  <h2 className="text-lg font-bold">{t.customer.claimTitle}</h2>
-                  <p className="text-xs text-[var(--text-muted)]">{t.customer.scanPrompt}</p>
-                </div>
-              </div>
-              <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{t.nonFiscalHint}</p>
-              <a href="/claim" className="tapora-btn-secondary w-fit text-xs">/claim</a>
-            </div>
-          </div>
-        )}
-
-        {tab === 'analytics' && <AnalyticsSection accessToken={accessToken} />}
-        {tab === 'warranties' && <WarrantiesSection accessToken={accessToken} receipts={list} />}
-        {tab === 'lists' && <ShoppingListsSection accessToken={accessToken} />}
-        {tab === 'prices' && <PricesSection accessToken={accessToken} detailsList={detailsList} />}
-        {tab === 'family' && <FamilySection accessToken={accessToken} userId={userId} receipts={list} />}
-        {tab === 'loyalty' && <LoyaltySection accessToken={accessToken} receipts={list} />}
-        {tab === 'offers' && <OffersSection accessToken={accessToken} />}
-        {tab === 'assistant' && <AssistantSection accessToken={accessToken} receipts={list} detailsList={detailsList} />}
-        {tab === 'eco' && <EcoSection accessToken={accessToken} />}
-
-        {/* PROFILE & SETTINGS */}
-        {tab === 'profile' && (
-          <div className="tapora-surface max-w-2xl space-y-6 rounded-3xl p-6 animate-fade-up">
-            <h2 className="text-xl font-bold">{t.customer.profile}</h2>
-            <div className="space-y-3 rounded-2xl bg-[var(--bg-subtle)] p-4 text-sm">
-              <p className="text-xs font-semibold text-[var(--text-muted)]">TAPORA Account UUID</p>
-              <p className="font-mono text-xs break-all">{profile?.id ?? userId}</p>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <CopyButton value={profile?.id ?? userId} />
-                <button type="button" onClick={() => void registerProfile()} className="tapora-btn-secondary text-xs">
-                  <CheckIcon size={14} />
-                  <span>{t.customer.registerProfile}</span>
-                </button>
-              </div>
-              {profileNotice && <Notice>{profileNotice}</Notice>}
-              {profile && profile.memberships.length > 0 && (
-                <div className="pt-2">
-                  <p className="text-xs font-semibold text-[var(--text-muted)]">Staff memberships</p>
-                  <ul className="mt-1 space-y-1">
-                    {profile.memberships.map((m) => (
-                      <li key={m.merchantId} className="text-xs font-semibold">
-                        {m.merchantName} · {m.role}
-                      </li>
                     ))}
-                  </ul>
-                </div>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="tapora-btn-secondary text-xs">
+                      ← {t.previous}
+                    </button>
+                    <span className="text-xs font-semibold text-[var(--text-muted)]">{t.pageLabel} {page}</span>
+                    <button type="button" disabled={!receiptsPage.hasMore} onClick={() => setPage((p) => p + 1)} className="tapora-btn-secondary text-xs">
+                      {t.next} →
+                    </button>
+                  </div>
+                </>
               )}
             </div>
+          )}
 
-            <div className="space-y-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">Theme</p>
-              <div className="flex flex-wrap gap-2">
-                {(['light', 'dark', 'system'] as ThemeMode[]).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setMode(m)}
-                    className={mode === m ? 'tapora-btn-primary text-xs' : 'tapora-btn-secondary text-xs'}
-                  >
-                    {m === 'light' ? t.themeLight : m === 'dark' ? t.themeDark : t.themeSystem}
+          {walletView === 'claim' && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <form className="tapora-surface space-y-4 rounded-3xl p-6" onSubmit={(e) => void redeemInlineNfc(e)}>
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]">
+                    <NfcIcon size={20} />
+                  </span>
+                  <div>
+                    <h2 className="text-lg font-bold">{t.customer.pairTitle}</h2>
+                    <p className="text-xs text-[var(--text-muted)]">{t.customer.claimNote}</p>
+                  </div>
+                </div>
+                <input
+                  className="tapora-input font-mono text-xs"
+                  value={pairCode}
+                  onChange={(e) => setPairCode(e.target.value)}
+                  placeholder={t.customer.pairPlaceholder}
+                  required
+                />
+                {pairError && <Notice error>{pairError}</Notice>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" disabled={pairBusy} className="tapora-btn-primary text-xs">
+                    {pairBusy ? t.customer.saving : t.customer.saveReceipt}
                   </button>
-                ))}
+                  <a href="/pair" className="tapora-btn-secondary text-xs">/pair</a>
+                </div>
+              </form>
+
+              <div className="tapora-surface space-y-4 rounded-3xl p-6">
+                <div className="flex items-center gap-3">
+                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--bg-mint-soft)] text-[var(--emerald)] dark:text-[var(--mint)]">
+                    <QrIcon size={20} />
+                  </span>
+                  <div>
+                    <h2 className="text-lg font-bold">{t.customer.claimTitle}</h2>
+                    <p className="text-xs text-[var(--text-muted)]">{t.customer.scanPrompt}</p>
+                  </div>
+                </div>
+                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{t.nonFiscalHint}</p>
+                <a href="/claim" className="tapora-btn-secondary w-fit text-xs">/claim</a>
               </div>
             </div>
+          )}
 
-            <div className="pt-2">
-              <button type="button" onClick={() => setTab('landing')} className="tapora-btn-secondary text-xs">
-                {t.workspaces.landing}
+          {walletView === 'warranties' && <WarrantiesSection accessToken={accessToken} receipts={list} />}
+          {walletView === 'lists' && <ShoppingListsSection accessToken={accessToken} />}
+          {walletView === 'family' && <FamilySection accessToken={accessToken} userId={userId} receipts={list} />}
+          {walletView === 'prices' && <PricesSection accessToken={accessToken} detailsList={detailsList} />}
+        </div>
+      )}
+
+      {/* 3. TAHLIL (ANALYTICS & INSIGHTS) */}
+      {tab === 'analytics' && (
+        <div className="space-y-5 animate-fade-up">
+          <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+            {(
+              [
+                { id: 'spending', label: t.customer.analytics, icon: <ChartIcon size={15} /> },
+                { id: 'eco', label: t.customer.eco, icon: <LeafIcon size={15} /> },
+                { id: 'loyalty', label: t.customer.loyalty, icon: <GiftIcon size={15} /> },
+                { id: 'offers', label: t.customer.offers, icon: <SparklesIcon size={15} /> },
+                { id: 'assistant', label: t.customer.assistant, icon: <SparklesIcon size={15} /> },
+              ] as const
+            ).map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setAnalyticsView(sub.id)}
+                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-4 text-xs font-bold transition ${
+                  analyticsView === sub.id
+                    ? 'border-[var(--emerald-bright)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
+                    : 'border-[var(--border-color)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {sub.icon}
+                <span>{sub.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {analyticsView === 'spending' && <AnalyticsSection accessToken={accessToken} />}
+          {analyticsView === 'eco' && <EcoSection accessToken={accessToken} />}
+          {analyticsView === 'loyalty' && <LoyaltySection accessToken={accessToken} receipts={list} />}
+          {analyticsView === 'offers' && <OffersSection accessToken={accessToken} />}
+          {analyticsView === 'assistant' && (
+            <AssistantSection accessToken={accessToken} receipts={list} detailsList={detailsList} />
+          )}
+        </div>
+      )}
+
+      {/* 4. PROFIL (PROFILE & SETTINGS) */}
+      {tab === 'profile' && (
+        <div className="tapora-surface mx-auto max-w-2xl space-y-6 rounded-3xl p-6 sm:p-8 animate-fade-up">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold">{t.customer.profile}</h2>
+              {userEmail && <p className="mt-0.5 text-sm text-[var(--text-secondary)]">{userEmail}</p>}
+            </div>
+            <NonFiscal />
+          </div>
+
+          <div className="space-y-3 rounded-2xl bg-[var(--bg-subtle)] p-4 text-sm">
+            <p className="text-xs font-semibold text-[var(--text-muted)]">{t.customer.accountUuid}</p>
+            <p className="font-mono text-xs break-all">{profile?.id ?? userId}</p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <CopyButton value={profile?.id ?? userId} />
+              <button type="button" onClick={() => void registerProfile()} className="tapora-btn-secondary text-xs">
+                <CheckIcon size={14} />
+                <span>{t.customer.registerProfile}</span>
               </button>
             </div>
+            {profileNotice && <Notice>{profileNotice}</Notice>}
+            {profile && profile.memberships.length > 0 && (
+              <div className="pt-2">
+                <p className="text-xs font-semibold text-[var(--text-muted)]">{t.customer.staffMemberships}</p>
+                <ul className="mt-1 space-y-1">
+                  {profile.memberships.map((m) => (
+                    <li key={m.merchantId} className="text-xs font-semibold">
+                      {m.merchantName} · {m.role}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+
+          <div className="space-y-2.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">{t.customer.appearance}</p>
+            <div className="flex flex-wrap gap-2">
+              {(['light', 'dark', 'system'] as ThemeMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMode(m)}
+                  className={mode === m ? 'tapora-btn-primary text-xs' : 'tapora-btn-secondary text-xs'}
+                >
+                  {m === 'light' ? t.themeLight : m === 'dark' ? t.themeDark : t.themeSystem}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">{t.customer.languageLabel}</p>
+            <LanguageSwitch />
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-color)] p-4 text-xs leading-relaxed text-[var(--text-secondary)]">
+            {t.nonFiscalHint}
+          </div>
+
+          <div>
+            <button type="button" onClick={() => setShowLandingPreview(true)} className="tapora-btn-secondary text-xs">
+              {t.workspaces.landing}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* FIXED MOBILE BOTTOM NAVIGATION BAR (4 items, iPhone safe-area ready) */}
+      <nav
+        aria-label="Customer bottom navigation"
+        className="no-print pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-color)] bg-[var(--bg-glass)] backdrop-blur-xl lg:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-4 gap-1 px-2 py-1.5">
+          {bottomNav.map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl px-2 py-1.5 text-[11px] font-bold transition ${
+                  active
+                    ? 'bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:bg-[#065F46]/65 dark:text-[#34D399]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

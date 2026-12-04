@@ -51,7 +51,7 @@ const QUICK_CATALOG: Array<{ name: string; unitPriceTiyin: number; category: str
   { name: 'Mountain honey 250g', unitPriceTiyin: 6_500_000, category: 'Pantry' },
 ];
 
-const PAYMENT_OPTIONS: PaymentMethod[] = ['CASH', 'CARD', 'TRANSFER', 'WALLET', 'OTHER', 'UNKNOWN'];
+const PAYMENT_OPTIONS: PaymentMethod[] = ['CARD', 'CASH', 'TRANSFER', 'WALLET', 'OTHER', 'UNKNOWN'];
 
 async function openCashierDb() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -88,7 +88,7 @@ function Countdown({ expiresAt }: { expiresAt: string }) {
   const diff = Math.max(0, Math.floor((Date.parse(expiresAt) - now) / 1_000));
   const min = String(Math.floor(diff / 60)).padStart(2, '0');
   const sec = String(diff % 60).padStart(2, '0');
-  return <span className="tabular-nums font-mono text-xs font-bold text-[var(--emerald)]">{min}:{sec}</span>;
+  return <span className="tabular-nums font-mono text-xs font-bold text-[var(--emerald)] dark:text-[var(--mint)]">{min}:{sec}</span>;
 }
 
 function CashierPos({ token }: { token: string }) {
@@ -113,6 +113,7 @@ function CashierPos({ token }: { token: string }) {
   );
 
   const [catalogSearch, setCatalogSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [cart, setCart] = useState<CartLine[]>([
     { name: 'Non bread', quantity: 2, unitPriceTiyin: 650_000 },
     { name: 'Green tea', quantity: 1, unitPriceTiyin: 2_500_000 },
@@ -141,19 +142,33 @@ function CashierPos({ token }: { token: string }) {
     return () => { active = false; };
   }, [terminalId]);
 
-  const catalogItems = useMemo(() => {
+  const allCatalogItems = useMemo(() => {
     const fromMerchant = (merchantProducts?.items ?? [])
       .filter((p) => p.active)
-      .map((p) => ({ name: p.name, unitPriceTiyin: p.listPriceTiyin, category: p.sku, productId: p.id }));
-    const combined = [
+      .map((p) => ({ name: p.name, unitPriceTiyin: p.listPriceTiyin, category: 'SKU', sku: p.sku, productId: p.id }));
+    return [
       ...fromMerchant,
-      ...QUICK_CATALOG.map((q) => ({ ...q, productId: undefined as string | undefined })),
+      ...QUICK_CATALOG.map((q) => ({ ...q, sku: '', productId: undefined as string | undefined })),
     ];
+  }, [merchantProducts]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>(allCatalogItems.map((i) => i.category));
+    return ['ALL', ...Array.from(set)];
+  }, [allCatalogItems]);
+
+  const catalogItems = useMemo(() => {
     const search = catalogSearch.trim().toLowerCase();
-    return search
-      ? combined.filter((c) => c.name.toLowerCase().includes(search) || c.category.toLowerCase().includes(search))
-      : combined;
-  }, [merchantProducts, catalogSearch]);
+    return allCatalogItems.filter((c) => {
+      if (selectedCategory !== 'ALL' && c.category !== selectedCategory) return false;
+      if (!search) return true;
+      return (
+        c.name.toLowerCase().includes(search) ||
+        c.category.toLowerCase().includes(search) ||
+        c.sku.toLowerCase().includes(search)
+      );
+    });
+  }, [allCatalogItems, selectedCategory, catalogSearch]);
 
   const cartTotalTiyin = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity * item.unitPriceTiyin, 0),
@@ -362,14 +377,14 @@ function CashierPos({ token }: { token: string }) {
       {terminals?.length === 0 && (
         <EmptyState
           icon={<ReceiptIcon size={24} />}
-          title="No active terminals"
-          description="No active terminals are assigned to this staff account."
+          title={t.cashier.noActiveTerminals}
+          description={t.cashier.noActiveTerminalsDesc}
         />
       )}
 
       {!!terminals?.length && (
-        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.15fr_0.85fr]">
-          {/* LEFT: Terminal, Quick Catalog, Custom Item, Cart */}
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+          {/* LEFT: Terminal, Categories, Catalog, Cart */}
           <div className="min-w-0 space-y-5">
             <div className="tapora-surface rounded-3xl p-5 space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
@@ -389,7 +404,7 @@ function CashierPos({ token }: { token: string }) {
                   </select>
                 </label>
 
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => void recordSimulatedPreset()}
@@ -409,34 +424,53 @@ function CashierPos({ token }: { token: string }) {
                 </div>
               </div>
 
-              {/* Catalog Search */}
+              {/* Search & Category Pills */}
               <div className="space-y-3 pt-1">
-                <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-muted)]">{t.cashier.catalog}</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-muted)]">{t.cashier.catalog}</h2>
+                </div>
                 <div className="relative">
-                  <SearchIcon size={15} className="pointer-events-none absolute top-3 left-3.5 text-[var(--text-muted)]" />
+                  <SearchIcon size={15} className="pointer-events-none absolute top-3.5 left-3.5 text-[var(--text-muted)]" />
                   <input
-                    className="tapora-input pl-9"
+                    className="tapora-input pl-10"
                     value={catalogSearch}
                     onChange={(e) => setCatalogSearch(e.target.value)}
                     placeholder={`${t.search}…`}
+                    aria-label={t.search}
                   />
                 </div>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                  {categories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className={`inline-flex min-h-[40px] shrink-0 items-center rounded-full border px-3.5 text-xs font-bold transition ${
+                        selectedCategory === cat
+                          ? 'border-[var(--emerald-bright)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
+                          : 'border-[var(--border-color)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {cat === 'ALL' ? t.cashier.allCategories : cat}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
                   {catalogItems.map((item, idx) => (
                     <button
                       key={`${item.name}-${item.productId ?? idx}`}
                       type="button"
                       disabled={busy || !!pending}
                       onClick={() => addCatalogItem(item.name, item.unitPriceTiyin, 1, item.productId)}
-                      className="tapora-subtle flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left transition hover:border-[var(--emerald)]"
+                      className="tapora-subtle flex min-h-[58px] items-center justify-between gap-2 rounded-2xl px-4 py-3 text-left transition hover:border-[var(--emerald-bright)] active:scale-[0.985]"
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold">{item.name}</p>
                         <p className="text-[11px] text-[var(--text-muted)]">
-                          {item.category} {item.productId ? '· SKU' : ''}
+                          {item.sku || item.category}
                         </p>
                       </div>
-                      <span className="tabular-nums shrink-0 text-xs font-bold text-[var(--emerald)]">
+                      <span className="tabular-nums shrink-0 text-xs font-extrabold text-[var(--emerald)] dark:text-[var(--mint)]">
                         {money(item.unitPriceTiyin)}
                       </span>
                     </button>
@@ -474,7 +508,7 @@ function CashierPos({ token }: { token: string }) {
                   disabled={busy || !!pending}
                   required
                 />
-                <button type="submit" disabled={busy || !!pending} className="tapora-btn-secondary">
+                <button type="submit" disabled={busy || !!pending} className="tapora-btn-secondary" aria-label={t.cashier.customItem}>
                   <PlusIcon size={16} />
                 </button>
               </form>
@@ -484,7 +518,9 @@ function CashierPos({ token }: { token: string }) {
             <div className="tapora-surface rounded-3xl p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-bold">{t.cashier.cart}</h2>
-                <span className="tabular-nums text-xs font-bold text-[var(--text-muted)]">{cart.length} lines</span>
+                <span className="tabular-nums text-xs font-bold text-[var(--text-muted)]">
+                  {cart.length} {t.cashier.linesLabel}
+                </span>
               </div>
 
               {cart.length === 0 ? (
@@ -497,23 +533,25 @@ function CashierPos({ token }: { token: string }) {
                         <p className="truncate font-semibold">{line.name}</p>
                         <p className="tabular-nums text-xs text-[var(--text-muted)]">{money(line.unitPriceTiyin)}</p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => updateQty(idx, -1)}
                           disabled={busy || !!pending}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-color)]"
+                          aria-label="-"
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-color)] hover:border-[var(--emerald-bright)]"
                         >
-                          <MinusIcon size={13} />
+                          <MinusIcon size={14} />
                         </button>
-                        <span className="tabular-nums w-6 text-center text-sm font-bold">{line.quantity}</span>
+                        <span className="tabular-nums w-8 text-center text-sm font-bold">{line.quantity}</span>
                         <button
                           type="button"
                           onClick={() => updateQty(idx, 1)}
                           disabled={busy || !!pending}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-color)]"
+                          aria-label="+"
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-color)] hover:border-[var(--emerald-bright)]"
                         >
-                          <PlusIcon size={13} />
+                          <PlusIcon size={14} />
                         </button>
                       </div>
                       <span className="tabular-nums w-28 text-right text-sm font-bold">
@@ -523,7 +561,8 @@ function CashierPos({ token }: { token: string }) {
                         type="button"
                         onClick={() => updateQty(idx, -line.quantity)}
                         disabled={busy || !!pending}
-                        className="text-[var(--text-muted)] hover:text-red-500"
+                        aria-label={t.delete}
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-red-500"
                       >
                         <TrashIcon size={15} />
                       </button>
@@ -532,23 +571,20 @@ function CashierPos({ token }: { token: string }) {
                 </ul>
               )}
 
-              {/* Payment method sent to POST /receipts/ingest */}
               <div className="space-y-2 border-t border-[var(--border-color)] pt-4">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
-                    <CardIcon size={14} />
-                    {t.cashier.paymentMethod}
-                  </span>
-                </div>
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+                  <CardIcon size={14} />
+                  {t.cashier.paymentMethod}
+                </span>
                 <div className="flex flex-wrap gap-1.5">
                   {PAYMENT_OPTIONS.map((opt) => (
                     <button
                       key={opt}
                       type="button"
                       onClick={() => setPaymentMethod(opt)}
-                      className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      className={`min-h-[40px] rounded-full border px-3.5 text-xs font-semibold transition ${
                         paymentMethod === opt
-                          ? 'border-[var(--emerald)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)]'
+                          ? 'border-[var(--emerald-bright)] bg-[var(--bg-emerald-soft)] text-[var(--emerald)] dark:text-[var(--mint)]'
                           : 'border-[var(--border-color)] text-[var(--text-secondary)]'
                       }`}
                     >
@@ -560,7 +596,7 @@ function CashierPos({ token }: { token: string }) {
 
               <div className="flex items-baseline justify-between border-t border-dashed border-[var(--border-color)] pt-4">
                 <span className="text-sm font-semibold text-[var(--text-secondary)]">{t.customer.total}</span>
-                <strong className="tabular-nums text-2xl font-extrabold text-[var(--emerald)]">
+                <strong className="tabular-nums text-2xl font-extrabold text-[var(--emerald)] dark:text-[var(--mint)]">
                   {money(cartTotalTiyin)}
                 </strong>
               </div>
@@ -603,7 +639,7 @@ function CashierPos({ token }: { token: string }) {
                 <>
                   <div className="tapora-subtle flex items-center justify-between rounded-2xl px-4 py-3 text-xs">
                     <span className="font-mono break-all text-[var(--text-secondary)]">{activeReceipt.externalSaleId}</span>
-                    <strong className="tabular-nums text-sm text-[var(--emerald)]">{money(activeReceipt.totalTiyin)}</strong>
+                    <strong className="tabular-nums text-sm text-[var(--emerald)] dark:text-[var(--mint)]">{money(activeReceipt.totalTiyin)}</strong>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
@@ -641,15 +677,15 @@ function CashierPos({ token }: { token: string }) {
                         </div>
                       ) : (
                         <div className="flex flex-col items-center gap-2 rounded-2xl bg-[var(--bg-emerald-soft)] p-5 text-center">
-                          <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--emerald)] text-[#c9f27b]">
+                          <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#10B981] to-[#065F46] text-[#F7F5EF]">
                             <NfcIcon size={28} />
                           </div>
-                          <p className="text-xs font-bold text-[var(--emerald)]">NFC One-Time Pairing Ready</p>
+                          <p className="text-xs font-bold text-[var(--emerald)] dark:text-[var(--mint)]">{t.cashier.nfcReady}</p>
                         </div>
                       )}
 
                       <p className="text-xs text-[var(--text-muted)]">
-                        Expires {dateTime(handoff.expiresAt)} UZT
+                        {t.cashier.expiresAtLabel}: {dateTime(handoff.expiresAt)} UZT
                       </p>
 
                       <label className="block space-y-1.5 text-xs font-semibold text-[var(--text-secondary)]">
@@ -666,9 +702,7 @@ function CashierPos({ token }: { token: string }) {
                   )}
                 </>
               ) : (
-                <p className="text-sm text-[var(--text-muted)]">
-                  Complete a sale on the left to generate a 5-minute QR code or NFC pairing link.
-                </p>
+                <p className="text-sm text-[var(--text-muted)]">{t.cashier.handoffPrompt}</p>
               )}
             </section>
 
@@ -704,7 +738,7 @@ function CashierPos({ token }: { token: string }) {
             <section className="tapora-surface rounded-3xl p-5 space-y-3">
               <h3 className="text-sm font-bold">{t.cashier.sessionHistory}</h3>
               {sessionHistory.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)]">No receipts recorded in this browser session yet.</p>
+                <p className="text-xs text-[var(--text-muted)]">{t.cashier.noSessionSales}</p>
               ) : (
                 <ul className="divide-y divide-[var(--border-color)] text-xs">
                   {sessionHistory.map((item) => (
@@ -712,7 +746,7 @@ function CashierPos({ token }: { token: string }) {
                       <div className="min-w-0">
                         <p className="truncate font-mono font-semibold">{item.externalSaleId}</p>
                         <p className="text-[11px] text-[var(--text-muted)]">
-                          {item.paymentMethod} · {item.itemCount} items
+                          {item.paymentMethod} · {item.itemCount} {t.cashier.itemsSuffix}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -726,7 +760,7 @@ function CashierPos({ token }: { token: string }) {
                               totalTiyin: item.totalTiyin,
                             })
                           }
-                          className="rounded-lg border border-[var(--border-color)] px-2 py-1 font-semibold hover:border-[var(--emerald)]"
+                          className="inline-flex min-h-[38px] items-center rounded-xl border border-[var(--border-color)] px-2.5 font-semibold hover:border-[var(--emerald-bright)]"
                         >
                           QR
                         </button>
@@ -748,8 +782,8 @@ createRoot(document.getElementById('root')!).render(
     section="Cashier"
     wide
     hintEmail="cashier@tapora.test"
-    title="Cashier POS workspace"
-    description="Record sales and hand non-fiscal digital receipts to customers via QR or NFC."
+    title="Kassa POS"
+    description="Sotuvlarni qayd eting va mijozlarga QR yoki NFC orqali nofiskal raqamli cheklarni uzating."
   >
     {(session) => <CashierPos token={session.access_token} />}
   </AuthWorkspace>,
