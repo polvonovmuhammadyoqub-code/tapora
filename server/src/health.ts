@@ -37,6 +37,41 @@ function classifyReadinessError(error: unknown) {
   return 'database_check_failed';
 }
 
+function safeDriverCode(error: unknown) {
+  const { code, errorCode, meta } = (error ?? {}) as {
+    code?: string;
+    errorCode?: string;
+    meta?: { code?: string; driverAdapterError?: { cause?: { kind?: string; originalCode?: string } } };
+  };
+  const recognized = [
+    'P1000', 'P1001', 'P1002', 'P1010', 'P1011', 'P1017', 'P2021', 'P2024', 'P2028',
+    '28P01', '28000', '42501', '42P01', '57014', 'ENOENT', 'ENOTFOUND', 'EAI_AGAIN',
+    'ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'DatabaseNotReachable',
+    'TlsConnectionError', 'AuthenticationFailed',
+  ];
+  return [code, errorCode, meta?.code, meta?.driverAdapterError?.cause?.originalCode,
+    meta?.driverAdapterError?.cause?.kind].find((value) => value && recognized.includes(value)) || 'unclassified';
+}
+
+async function probePrismaConnection(db: PrismaClient) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      db.$queryRaw`SELECT 1 AS ready`,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('diagnostic_probe_timeout')), 5000);
+      }),
+    ]);
+    log('info', 'readiness_prisma_probe', { result: 'simple_query_ok' });
+  } catch (error) {
+    const result = error instanceof Error && error.message === 'diagnostic_probe_timeout'
+      ? 'query_timeout' : safeDriverCode(error);
+    log('warn', 'readiness_prisma_probe', { result });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function probeRuntimeTransport() {
   // Diagnostic probe only: no authentication, queries, credentials or hostnames logged.
   try {
@@ -78,12 +113,15 @@ async function probeRuntimeTransport() {
   }
 }
 
-function reportReadiness(failure: string | null) {
+function reportReadiness(failure: string | null, db?: PrismaClient) {
   if (process.env.NODE_ENV !== 'production' || failure === lastReadinessFailure) return;
   lastReadinessFailure = failure;
   if (failure) {
     log('warn', 'readiness_failed', { reason: failure });
-    if (failure === 'database_connection') void probeRuntimeTransport();
+    if (failure === 'database_connection') {
+      void probeRuntimeTransport();
+      if (db) void probePrismaConnection(db);
+    }
   }
   else log('info', 'readiness_recovered');
 }
@@ -103,7 +141,11 @@ export async function isReady(db: PrismaClient) {
     reportReadiness(failure);
     return failure === null;
   } catch (error) {
-    reportReadiness(classifyReadinessError(error));
+    reportReadiness(classifyReadinessError(error), db);
+    if (process.env.NODE_ENV === 'production') {
+      const code = safeDriverCode(error);
+      if (code !== 'unclassified') log('warn', 'readiness_driver_code', { code });
+    }
     return false;
   }
 }
