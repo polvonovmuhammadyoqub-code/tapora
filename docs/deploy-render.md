@@ -4,7 +4,7 @@ The Blueprint defines one Node web service with manual deployment, a database re
 
 ## Prepare Supabase PostgreSQL 17
 
-The Tapora project is `jqbrttxqchesgomfhtwp` in Frankfurt. Confirm the project reference in the Dashboard before making any changes. The PostgreSQL 17.12 CI job applies the three Prisma migrations to a fresh database and verifies runtime permissions over TLS. The hosted rollout still requires the approved migration and runtime credentials for this project. [Tapora project](https://supabase.com/dashboard/project/jqbrttxqchesgomfhtwp)
+The Tapora project is `jqbrttxqchesgomfhtwp` in Frankfurt. Confirm the project reference in the Dashboard before making any changes. The PostgreSQL 17.12 CI job applies all committed Prisma migrations to a fresh database and verifies runtime permissions over TLS. The hosted rollout still requires the approved migration and runtime credentials for this project. [Tapora project](https://supabase.com/dashboard/project/jqbrttxqchesgomfhtwp)
 
 1. Select the reviewed commit and wait for CI. If importing existing TAPORA data, take a backup and rehearse a logical restore with PostgreSQL 17 client tools before cutover. Preserve the Supabase Auth UUIDs referenced by the restored data and reconcile counts before opening access. [Backup and restore](backup-restore.md)
 2. From the Tapora **Connect** panel, copy the direct connection for a release runner with IPv6, or the **Session pooler** connection on port `5432` for an IPv4-only runner or Render. Use the exact host shown. With the session pooler, the username is the database role followed by `.jqbrttxqchesgomfhtwp`. Avoid the transaction pooler on `6543` for this release procedure and the persistent TAPORA process. This setup needs no paid IPv4 add-on. [Supabase connections](https://supabase.com/docs/guides/database/connecting-to-postgres)
@@ -68,7 +68,11 @@ Leave `MIGRATION_DATABASE_URL`, `AUTH_JWT_SECRET`, every `LOCAL_*` variable, and
 
 After the migration and grants are in place, manually deploy the release commit. The web start command never performs migrations. Readiness responds `200` only after the database accepts a query and exposes the required migration marker and receipt read privilege. `/livez` confirms process liveness even during a database outage. Neither check makes external Auth calls. Verify Auth separately with a named test account and a real sign-in. [Render health checks](https://render.com/docs/health-checks)
 
+If `/livez` returns 200 and `/healthz` returns 503, look for the `readiness_failed` event on the build that includes readiness diagnostics. It records a fixed reason when the failure changes. The public endpoint continues returning only `{"status":"unavailable"}`. For connection, authentication or TLS failures, verify the runtime role, session pooler host and port, and the readable `/etc/secrets/supabase-ca.crt` secret file on the service. For version or permission failures, check `tapora."PilotReadiness"` and the runtime grants. Keep TLS verification and the readiness gate enabled.
+
 ## Smoke test and operate
+
+Follow the [Telegram release procedure](telegram.md#approved-rollout-on-the-existing-service) before enabling the customer bot and OAuth integration. It uses the existing web service and PostgreSQL database.
 
 ```sh
 curl --fail-with-body --silent --show-error "$APP_ORIGIN/livez"

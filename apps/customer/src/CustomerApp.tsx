@@ -308,14 +308,16 @@ export function CustomerDashboard({
   accessToken,
   userId,
   userEmail,
+  telegramSettings,
 }: {
   accessToken: string;
   userId: string;
   userEmail?: string;
+  telegramSettings?: ReactNode;
 }) {
   const { t, money, moneyBig, dateTime, shortDate } = useI18n();
   const { mode, setMode } = useTheme();
-  const [tab, setTab] = useState<PrimaryCustomerTab>('home');
+  const [tab, setTab] = useState<PrimaryCustomerTab>(location.hash === '#profile' ? 'profile' : 'home');
   const [walletView, setWalletView] = useState<WalletSubView>('list');
   const [analyticsView, setAnalyticsView] = useState<AnalyticsSubView>('spending');
   const [showLandingPreview, setShowLandingPreview] = useState(false);
@@ -980,6 +982,8 @@ export function CustomerDashboard({
             <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">{t.customer.languageLabel}</p>
             <LanguageSwitch />
           </div>
+
+          {telegramSettings}
 
           <div className="rounded-2xl border border-[var(--border-color)] p-4 text-xs leading-relaxed text-[var(--text-secondary)]">
             {t.nonFiscalHint}

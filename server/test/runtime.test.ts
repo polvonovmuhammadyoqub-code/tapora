@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { readConfig } from '../src/config.js';
 import { createDatabase } from '../src/db.js';
+import { readinessError } from '../src/health.js';
 
 const env = {
   NODE_ENV: 'production',
@@ -21,6 +22,20 @@ test('production configuration accepts a publishable key and verified database T
   assert.throws(() => readConfig({ ...env, DATABASE_URL: env.DATABASE_URL.replace('verify-full', 'require') }), /sslmode=verify-full/);
   assert.throws(() => readConfig({ ...env, DATABASE_URL: env.DATABASE_URL + '&sslmode=disable' }), /sslmode=verify-full/);
   assert.throws(() => readConfig({ ...env, NODE_TLS_REJECT_UNAUTHORIZED: '0' }), /TLS verification enabled/);
+});
+
+test('readiness errors return safe categories without including driver messages', () => {
+  const privateMessage = 'password and user details can appear here';
+  const errors = [
+    [{ errorCode: 'P1000', message: privateMessage }, 'database_authentication'],
+    [{ code: 'P2010', meta: { driverAdapterError: { cause: { kind: 'TlsConnectionError', reason: privateMessage } } } }, 'database_tls'],
+    [{ code: 'P2010', meta: { code: '42501', message: privateMessage } }, 'database_permissions'],
+    [{ code: 'P2010', meta: { code: '42P01' } }, 'database_schema_missing'],
+    [{ code: 'ECONNREFUSED' }, 'database_connection'],
+    [{ code: 'ENOENT' }, 'database_local_file_missing'],
+    [new Error(privateMessage), 'database_check_failed'],
+  ] as const;
+  for (const [error, category] of errors) assert.equal(readinessError(error), category);
 });
 
 test('liveness survives DB loss and readiness requires the migrated schema', async () => {
@@ -63,6 +78,7 @@ if (runtimeUrl) {
         postgresql17: boolean; tls: boolean; schemaOwner: boolean;
         publicRoleAccess: boolean; canReadReceipts: boolean; canClaim: boolean;
         canUpdateAudit: boolean; canChangeAdmin: boolean; canCreate: boolean;
+        canQueueTelegram: boolean; canReadCashback: boolean; canWriteCashback: boolean;
       }>>`
         SELECT current_setting('server_version_num')::int / 10000 = 17 AS "postgresql17",
                ssl AS tls,
@@ -72,6 +88,9 @@ if (runtimeUrl) {
                has_column_privilege(current_user, 'tapora."Receipt"', 'claimedById', 'UPDATE') AS "canClaim",
                has_table_privilege(current_user, 'tapora."AuditLog"', 'UPDATE') AS "canUpdateAudit",
                has_column_privilege(current_user, 'tapora."User"', 'isAdmin', 'UPDATE') AS "canChangeAdmin",
+               has_table_privilege(current_user, 'tapora."TelegramNotice"', 'INSERT') AS "canQueueTelegram",
+               has_table_privilege(current_user, 'tapora."CashbackSettlement"', 'SELECT') AS "canReadCashback",
+               has_table_privilege(current_user, 'tapora."CashbackSettlement"', 'INSERT') AS "canWriteCashback",
                has_schema_privilege(current_user, 'tapora', 'CREATE') AS "canCreate"
         FROM pg_stat_ssl WHERE pid = pg_backend_pid()
       `;
@@ -79,6 +98,7 @@ if (runtimeUrl) {
         postgresql17: true, tls: true, schemaOwner: false,
         publicRoleAccess: false, canReadReceipts: true, canClaim: true,
         canUpdateAudit: false, canChangeAdmin: false, canCreate: false,
+        canQueueTelegram: true, canReadCashback: true, canWriteCashback: false,
       });
     } finally {
       await db.$disconnect();
