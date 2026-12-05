@@ -68,6 +68,8 @@ Leave `MIGRATION_DATABASE_URL`, `AUTH_JWT_SECRET`, every `LOCAL_*` variable, and
 
 After the migration and grants are in place, manually deploy the release commit. The web start command never performs migrations. Readiness responds `200` only after the database accepts a query and exposes the required migration marker and receipt read privilege. `/livez` confirms process liveness even during a database outage. Neither check makes external Auth calls. Verify Auth separately with a named test account and a real sign-in. [Render health checks](https://render.com/docs/health-checks)
 
+If `/livez` returns 200 and `/healthz` returns 503, look for the `readiness_failed` event on the build that includes readiness diagnostics. It records a fixed reason when the failure changes. The public endpoint continues returning only `{"status":"unavailable"}`. For connection, authentication or TLS failures, verify the runtime role, session pooler host and port, and the readable `/etc/secrets/supabase-ca.crt` secret file on the service. For version or permission failures, check `tapora."PilotReadiness"` and the runtime grants. Keep TLS verification and the readiness gate enabled.
+
 ## Smoke test and operate
 
 Follow the [Telegram release procedure](telegram.md#approved-rollout-on-the-existing-service) before enabling the customer bot and OAuth integration. It uses the existing web service and PostgreSQL database.

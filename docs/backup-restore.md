@@ -18,6 +18,27 @@ sha256sum "$backup_dir/tapora-$stamp.dump" > "$backup_dir/tapora-$stamp.dump.sha
 
 The dump must include the tables, sequences if any, indexes, `_prisma_migrations`, the readiness view, and triggers in `tapora`. Check the encrypted copy is retrievable. Record the application commit, schema migration version, provider backup time, checksum and owner of the drill. Set the required recovery point and recovery time with the pilot operators and exercise them before going live. Use manual encrypted dumps for synthetic staging. Provider PITR availability depends on the database provider and plan. [Render PostgreSQL recovery options](https://render.com/docs/postgresql-backups)
 
+### Reuse the existing Windows archive
+
+Run this from the Windows machine that holds the archive. The listing prints only totals for archive entries. If Antigravity already encrypted the archive, verify it using the approved encryption tool and stage its decrypted contents in a restricted local directory for the restore. Keep the key in the approved secret store. [Supabase restore procedure](https://supabase.com/docs/guides/self-hosting/restore-from-platform)
+
+```powershell
+$bin = 'C:\Users\Student\Desktop\postgresql-17.12-3-windows-x64-binaries\pgsql\bin'
+$dump = 'C:\Users\Student.tapora-backups\tapora-pre-m4-20261205.dump'
+$ca = 'C:\Users\Student\Downloads\prod-ca-2021.crt'
+Get-Item -LiteralPath $dump, $ca | Select-Object Name, Length, LastWriteTimeUtc
+Get-FileHash -LiteralPath $dump -Algorithm SHA256
+& "$bin\pg_restore.exe" --version
+$toc = & "$bin\pg_restore.exe" --list $dump
+if ($LASTEXITCODE -ne 0) { throw 'Archive listing failed.' }
+$toc | Select-String 'TABLE DATA (auth (users|identities)|tapora _prisma_migrations) ' |
+  ForEach-Object { $_.Matches.Value.Trim() } | Sort-Object -Unique
+```
+
+Before retrying a hung restore, inspect the isolated cluster's `postmaster.pid`, PostgreSQL log, and listening port. Match the process command line and data directory before stopping that cluster. Start `pg_ctl` with `-l <isolated-startup-log>` and `-w -t 30` so startup is bounded and the server writes to a file. Use a fresh local port and a disposable PostgreSQL 17 instance with compatible Supabase Auth roles and extensions. Start `pg_restore` with `-w --single-transaction --exit-on-error`, redirect stdout and stderr to restricted files, and bound the process with a ten-minute wait. If that wait expires, inspect those files and the isolated database's wait events before stopping the confirmed restore process. Do not use `--clean` on an existing database.
+
+The archive listing alone cannot prove Auth recoverability. A successful restore must recover `auth.users`, `auth.identities`, their relationships and the `tapora` schema, and allow a disposable Auth stack to resolve the existing identity UUIDs. Compare only aggregate counts and constraints in reports. If the archive lacks Auth data or required dependencies, obtain and verify a supported Supabase backup before migration. Keep the encrypted copy and verify its checksum and decryption before removing temporary plaintext.
+
 ## Restore rehearsal
 
 1. Create a fresh isolated restoration database on an approved instance. Check that `tapora_restore` resolves to it. Keep it disconnected from production traffic and use synthetic data for routine tests. Verify checksum before restoring.

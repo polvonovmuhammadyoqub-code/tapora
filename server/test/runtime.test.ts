@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { readConfig } from '../src/config.js';
 import { createDatabase } from '../src/db.js';
+import { readinessError } from '../src/health.js';
 
 const env = {
   NODE_ENV: 'production',
@@ -21,6 +22,20 @@ test('production configuration accepts a publishable key and verified database T
   assert.throws(() => readConfig({ ...env, DATABASE_URL: env.DATABASE_URL.replace('verify-full', 'require') }), /sslmode=verify-full/);
   assert.throws(() => readConfig({ ...env, DATABASE_URL: env.DATABASE_URL + '&sslmode=disable' }), /sslmode=verify-full/);
   assert.throws(() => readConfig({ ...env, NODE_TLS_REJECT_UNAUTHORIZED: '0' }), /TLS verification enabled/);
+});
+
+test('readiness errors return safe categories without including driver messages', () => {
+  const privateMessage = 'password and user details can appear here';
+  const errors = [
+    [{ errorCode: 'P1000', message: privateMessage }, 'database_authentication'],
+    [{ code: 'P2010', meta: { driverAdapterError: { cause: { kind: 'TlsConnectionError', reason: privateMessage } } } }, 'database_tls'],
+    [{ code: 'P2010', meta: { code: '42501', message: privateMessage } }, 'database_permissions'],
+    [{ code: 'P2010', meta: { code: '42P01' } }, 'database_schema_missing'],
+    [{ code: 'ECONNREFUSED' }, 'database_connection'],
+    [{ code: 'ENOENT' }, 'database_local_file_missing'],
+    [new Error(privateMessage), 'database_check_failed'],
+  ] as const;
+  for (const [error, category] of errors) assert.equal(readinessError(error), category);
 });
 
 test('liveness survives DB loss and readiness requires the migrated schema', async () => {

@@ -1,4 +1,4 @@
-import { isReady } from './health.js';
+import { checkReadiness } from './health.js';
 import { log, logRequests } from './logging.js';
 import { businessRoutes } from './advanced/business.js';
 import { customerReceiptRoutes } from './advanced/customer-receipts.js';
@@ -104,8 +104,15 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   });
   if (config.NODE_ENV === 'production') app.use(logRequests());
   app.get('/livez', (_req, res) => res.set('Cache-Control', 'no-store').json({ status: 'ok' }));
+  let lastReadinessFailure: Awaited<ReturnType<typeof checkReadiness>> = null;
   app.get('/healthz', async (_req, res) => {
-    const ready = await isReady(db, Boolean(telegram));
+    const failure = await checkReadiness(db, Boolean(telegram));
+    if (config.NODE_ENV === 'production' && failure !== lastReadinessFailure) {
+      if (failure) log('warn', 'readiness_failed', { reason: failure });
+      else log('info', 'readiness_recovered');
+    }
+    lastReadinessFailure = failure;
+    const ready = failure === null;
     res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'unavailable' });
   });
 
