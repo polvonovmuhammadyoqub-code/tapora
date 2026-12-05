@@ -1,5 +1,8 @@
 import type { PrismaClient } from './generated/prisma/client.js';
 import { log } from './logging.js';
+import { lookup } from 'node:dns/promises';
+import { createConnection } from 'node:net';
+import { existsSync } from 'node:fs';
 
 const minimumSchema = '20261203020000';
 let lastReadinessFailure: string | null | undefined;
@@ -34,10 +37,54 @@ function classifyReadinessError(error: unknown) {
   return 'database_check_failed';
 }
 
+async function probeRuntimeTransport() {
+  // Diagnostic probe only: no authentication, queries, credentials or hostnames logged.
+  try {
+    const connectionUrl = process.env.DATABASE_URL;
+    if (!connectionUrl) return;
+    const url = new URL(connectionUrl);
+    const host = url.hostname;
+    const port = Number(url.port || 5432);
+    const caPath = url.searchParams.get('sslrootcert');
+    log('info', 'readiness_connection_target', {
+      target: host.endsWith('.pooler.supabase.com') ? 'supabase_pooler' : host.endsWith('.supabase.co') ? 'supabase_direct' : 'other',
+      sessionPort: port === 5432,
+      caFilePresent: Boolean(caPath && existsSync(caPath)),
+    });
+    try {
+      await lookup(host);
+    } catch {
+      log('warn', 'readiness_transport_probe', { result: 'dns_failed' });
+      return;
+    }
+    const result = await new Promise<string>((resolve) => {
+      const socket = createConnection({ host, port });
+      let settled = false;
+      const finish = (value: string) => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        resolve(value);
+      };
+      socket.setTimeout(2500, () => finish('tcp_timeout'));
+      socket.once('connect', () => finish('tcp_reachable'));
+      socket.once('error', (error: NodeJS.ErrnoException) => finish(
+        error.code === 'ECONNREFUSED' ? 'tcp_refused' : error.code === 'ETIMEDOUT' ? 'tcp_timeout' : 'tcp_error'
+      ));
+    });
+    log(result === 'tcp_reachable' ? 'info' : 'warn', 'readiness_transport_probe', { result });
+  } catch {
+    log('warn', 'readiness_transport_probe', { result: 'probe_unavailable' });
+  }
+}
+
 function reportReadiness(failure: string | null) {
   if (process.env.NODE_ENV !== 'production' || failure === lastReadinessFailure) return;
   lastReadinessFailure = failure;
-  if (failure) log('warn', 'readiness_failed', { reason: failure });
+  if (failure) {
+    log('warn', 'readiness_failed', { reason: failure });
+    if (failure === 'database_connection') void probeRuntimeTransport();
+  }
   else log('info', 'readiness_recovered');
 }
 
