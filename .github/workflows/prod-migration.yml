@@ -1,0 +1,50 @@
+name: TAPORA Production Migration (Controlled)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tapora-prod-migration
+  cancel-in-progress: false
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 7ac9fe2b8843c923b39d9968fbaf9578267882e3
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci
+      - name: Verify CA
+        run: |
+          CA_PATH="$RUNNER_TEMP/prod-ca-2021.crt"
+          curl -fsSL https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt -o "$CA_PATH"
+          echo "807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa  $CA_PATH" | sha256sum -c -
+          echo "CA_PATH=$CA_PATH" >> "$GITHUB_ENV"
+      - name: Check migration status
+        env:
+          TAPORA_MIGRATION_PASSWORD: ${{ secrets.TAPORA_MIGRATION_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$TAPORA_MIGRATION_PASSWORD"
+          ENC_PWD=$(node -e 'process.stdout.write(encodeURIComponent(process.env.TAPORA_MIGRATION_PASSWORD))')
+          echo "::add-mask::$ENC_PWD"
+          MIG_URL="postgresql://tapora_migration.jqbrttxqchesgomfhtwp:${ENC_PWD}@aws-1-eu-central-1.pooler.supabase.com:5432/postgres?schema=tapora&sslmode=require&sslaccept=strict&sslcert=${CA_PATH}&connect_timeout=30"
+          echo "::add-mask::$MIG_URL"
+          set +e
+          OUT=$(MIGRATION_DATABASE_URL="$MIG_URL" npx --no-install prisma migrate status 2>&1)
+          RC=$?
+          set -e
+          if [ "$RC" -eq 0 ]; then
+            echo "Migration status succeeded."
+          elif [ "$RC" -eq 1 ] && grep -q 'have not yet been applied' <<< "$OUT" && grep -q '20261204000000_telegram_auth_notifications' <<< "$OUT" && ! grep -qiE 'Error:|P[0-9]{4}|FATAL|diverg|failed migration' <<< "$OUT"; then
+            echo "Connection succeeded; expected fourth migration pending."
+          else
+            echo "Migration status failed; no changes applied."
+            exit 1
+          fi
