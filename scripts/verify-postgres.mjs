@@ -93,6 +93,19 @@ try {
     ...process.env, DATABASE_URL: owner.href, MIGRATION_DATABASE_URL: migration.href, SUPABASE_URL: auth.origin,
     SUPABASE_PUBLISHABLE_KEY: `sb_publishable_${randomBytes(24).toString('base64url')}`,
   };
+  const connectionProbe = readFileSync('infra/postgres/verify-production-connection.sql', 'utf8');
+  assert.equal(pg(['-qAtc', connectionProbe], capture), 'tapora|17|unencrypted');
+  const encryptedObservation = run('psql', ['-XwqAt', '-v', 'ON_ERROR_STOP=1', '-c', connectionProbe], {
+    ...capture,
+    env: {
+      ...process.env, PGHOST: migration.hostname, PGPORT: migration.port, PGDATABASE: database,
+      PGUSER: migrationRole, PGPASSWORD: migrationPassword, PGSSLMODE: 'verify-full',
+      PGSSLROOTCERT: ca, PGGSSENCMODE: 'disable', PGSSLMINPROTOCOLVERSION: 'TLSv1.2',
+    },
+  });
+  assert.match(encryptedObservation, new RegExp(`^${migrationRole}\\|17\\|TLSv1\\.[23]$`));
+  console.log('Production TLS query distinguished verified TCP TLS from an unencrypted local connection.');
+
   run('npm', ['run', 'db:migrate'], { env });
   const prisma = (args) => run('npm', ['exec', '--', 'prisma', ...args], { env });
   prisma(['migrate', 'status']);
