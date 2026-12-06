@@ -52,7 +52,7 @@ export async function checkReadiness(db: PrismaClient, telegram = false) {
         if (!telegramGrants?.ready) return 'telegram_permissions';
       }
       return null;
-    }, { maxWait: 750, timeout: 2_000 });
+    }, { maxWait: 3_000, timeout: 5_000 });
   } catch (error) {
     return readinessError(error);
   }
