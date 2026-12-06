@@ -72,8 +72,15 @@ check_history() {
   [[ "$expected" == "$observed" ]]
 }
 
-[[ "$(pg -c 'SELECT current_user, current_setting('"'"'server_version_num'"'"')::int / 10000,
-  (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid())')" == 'tapora_migration|17|t' ]]
+connection_check=$(pg -c 'SELECT current_user, current_setting('"'"'server_version_num'"'"')::int / 10000, (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid())') || { echo 'Database preflight query failed.' >&2; exit 1; }
+if [[ "$connection_check" != 'tapora_migration|17|t' ]]; then
+  echo 'Database identity, version or backend TLS check did not match expected values.' >&2
+  IFS='|' read -r role version tls <<< "$connection_check"
+  [[ "$role" == tapora_migration ]] && echo 'Role check passed.' || echo 'Role check failed.'
+  [[ "$version" == 17 ]] && echo 'Version check passed.' || echo 'Version check failed.'
+  [[ "$tls" == t ]] && echo 'Backend TLS check passed.' || echo 'Backend TLS check failed.'
+  exit 1
+fi
 echo 'Connected with psql as tapora_migration using hostname-verified TLS.'
 if check_history 3; then
   echo 'Exactly migration 20261204000000_telegram_auth_notifications is pending in the live ledger.'
