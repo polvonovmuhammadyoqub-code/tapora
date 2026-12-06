@@ -1,0 +1,27 @@
+name: Tapora database TLS reachability probe
+on:
+  push:
+    branches: [diag/production-db-tls]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check pooler and direct TLS from GitHub without credentials
+        run: |
+          set -euo pipefail
+          bash infra/postgres/verify-production-tls.sh
+          host=db.jqbrttxqchesgomfhtwp.supabase.co
+          if dig +short AAAA "$host" | grep -q ':'; then echo 'Direct endpoint has an AAAA record.'; fi
+          if ip -6 route show default | grep -q .; then echo 'IPv6 default route exists.'; else echo 'No IPv6 default route.'; fi
+          if timeout 20s openssl s_client -6 -starttls postgres -connect "$host:5432" -servername "$host" -verify_hostname "$host" -verify_return_error -CAfile "$RUNNER_TEMP/tapora-supabase-root.pem" -no-CApath -no-CAstore -brief </dev/null >"$RUNNER_TEMP/tapora-direct.log" 2>&1 && grep -q 'Verification: OK' "$RUNNER_TEMP/tapora-direct.log"; then
+            echo 'Direct IPv6 certificate chain and hostname verified.'
+          else
+            grep -Ei 'Network is unreachable|connect:errno|verification error|certificate verify failed|refused|timed out' "$RUNNER_TEMP/tapora-direct.log" || true
+            echo 'Direct IPv6 TLS handshake unavailable.'
+          fi
