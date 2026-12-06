@@ -1,60 +1,82 @@
 name: TAPORA Production Migration (Controlled)
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Check only, or apply after production environment approval
+        type: choice
+        options: [status, apply]
+        default: status
+
 permissions:
   contents: read
 concurrency:
   group: tapora-prod-migration
   cancel-in-progress: false
+
 jobs:
-  status:
+  policy:
+    if: github.repository == 'polvonovmuhammadyoqub-code/tapora' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: production
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: 7ac9fe2b8843c923b39d9968fbaf9578267882e3
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-      - run: npm ci
-      - name: Verify CA
-        run: |
-          CA_PATH="$RUNNER_TEMP/prod-ca-2021.crt"
-          curl -fsSL https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt -o "$CA_PATH"
-          # Accept only the pinned bytes, allowing Windows CRLF serialization.
-          EXPECTED=807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa
-          RAW=$(sha256sum "$CA_PATH" | cut -d " " -f1)
-          LF=$(tr -d "\\r" < "$CA_PATH" | sha256sum | cut -d " " -f1)
-          CRLF=$(tr -d "\\r" < "$CA_PATH" | sed 's/$/\\r/' | sha256sum | cut -d " " -f1)
-          if [[ "$RAW" != "$EXPECTED" && "$LF" != "$EXPECTED" && "$CRLF" != "$EXPECTED" ]]; then
-            openssl x509 -in "$CA_PATH" -noout -subject -issuer -fingerprint -sha256
-            echo "CA pin mismatch; refusing database connection."
-            exit 1
-          fi
-          openssl x509 -in "$CA_PATH" -noout -checkend 0
-          echo "CA_PATH=$CA_PATH" >> "$GITHUB_ENV"
-      - name: Check migration status
+      - name: Verify production environment protection
         env:
-          TAPORA_MIGRATION_PASSWORD: ${{ secrets.TAPORA_MIGRATION_PASSWORD }}
+          OPERATION: ${{ inputs.operation }}
         run: |
           set -euo pipefail
-          test -n "$TAPORA_MIGRATION_PASSWORD"
-          ENC_PWD=$(node -e 'process.stdout.write(encodeURIComponent(process.env.TAPORA_MIGRATION_PASSWORD))')
-          echo "::add-mask::$ENC_PWD"
-          MIG_URL="postgresql://tapora_migration.jqbrttxqchesgomfhtwp:${ENC_PWD}@aws-1-eu-central-1.pooler.supabase.com:5432/postgres?schema=tapora&sslmode=require&sslaccept=strict&sslcert=${CA_PATH}&connect_timeout=30"
-          echo "::add-mask::$MIG_URL"
-          set +e
-          OUT=$(MIGRATION_DATABASE_URL="$MIG_URL" npx --no-install prisma migrate status 2>&1)
-          RC=$?
-          set -e
-          if [ "$RC" -eq 0 ]; then
-            echo "Migration status succeeded."
-          elif [ "$RC" -eq 1 ] && grep -q 'have not yet been applied' <<< "$OUT" && grep -q '20261204000000_telegram_auth_notifications' <<< "$OUT" && ! grep -qiE 'Error:|P[0-9]{4}|FATAL|diverg|failed migration' <<< "$OUT"; then
-            echo "Connection succeeded; expected fourth migration pending."
-          else
-            echo "Migration status failed; no changes applied."
+          BASE=https://api.github.com/repos/polvonovmuhammadyoqub-code/tapora/environments/production
+          ENVIRONMENT=$(curl -fsS --max-time 20 "$BASE")
+          if ! jq -e '.deployment_branch_policy | .custom_branch_policies == true and .protected_branches == false'             <<< "$ENVIRONMENT" >/dev/null; then
+            echo 'Production must use selected deployment branches and tags.'
             exit 1
           fi
+          POLICIES=$(curl -fsS --max-time 20 "$BASE/deployment-branch-policies?per_page=2")
+          if ! jq -e '.total_count == 1 and
+            (.branch_policies | length == 1) and
+            (.branch_policies[0] | .name == "main" and .type == "branch")' <<< "$POLICIES" >/dev/null; then
+            echo 'Production must allow exactly the main branch and no tags.'
+            exit 1
+          fi
+          if [[ "$OPERATION" == apply ]]; then
+            if ! jq -e 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length > 0))'               <<< "$ENVIRONMENT" >/dev/null; then
+              echo 'Configure a required production reviewer before requesting apply.'
+              exit 1
+            fi
+          fi
+
+  migration:
+    needs: policy
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: control
+          persist-credentials: false
+          sparse-checkout: |
+            infra/postgres
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 7ac9fe2b8843c923b39d9968fbaf9578267882e3
+          path: release
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: release/.nvmrc
+      - name: Prepare migration tools
+        working-directory: release
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 7ac9fe2b8843c923b39d9968fbaf9578267882e3
+          command -v psql >/dev/null
+          npm ci
+      - name: Verify CA and pooler TLS
+        run: bash control/infra/postgres/verify-production-tls.sh
+      - name: Verify or migrate the production database
+        working-directory: release
+        env:
+          OPERATION: ${{ inputs.operation }}
+          TAPORA_MIGRATION_PASSWORD: ${{ secrets.TAPORA_MIGRATION_PASSWORD }}
+        run: bash ../control/infra/postgres/production-migration.sh "$OPERATION"
