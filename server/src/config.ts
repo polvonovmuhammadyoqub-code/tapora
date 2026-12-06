@@ -31,6 +31,15 @@ const envSchema = z.object({
   }, 'Use PostgreSQL with schema=tapora.'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(2).default(0),
+  TELEGRAM_AUTH_ENABLED: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+});
+
+const telegramSchema = z.object({
+  TELEGRAM_BOT_TOKEN: z.string().regex(/^\d+:[A-Za-z0-9_-]{20,}$/),
+  TELEGRAM_BOT_USERNAME: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{4,31}$/),
+  TELEGRAM_WEBHOOK_SECRET: z.string().regex(/^[A-Za-z0-9_-]{32,256}$/),
+  TELEGRAM_OTP_SECRET: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),
+  TELEGRAM_OAUTH_CLIENT_SECRET: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),
 });
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -51,7 +60,27 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
       throw new Error('Production requires a PostgreSQL connection with sslmode=verify-full and TLS verification enabled.');
     }
   }
-  return config;
+  if (!config.TELEGRAM_AUTH_ENABLED) return { ...config, telegram: null };
+  const telegram = telegramSchema.safeParse(env);
+  if (!telegram.success) {
+    throw new Error(`Check the configuration for ${telegram.error.issues.map((issue) => issue.path.join('.')).join(', ')}.`);
+  }
+  const secrets = telegram.data;
+  if (new Set([secrets.TELEGRAM_WEBHOOK_SECRET, secrets.TELEGRAM_OTP_SECRET, secrets.TELEGRAM_OAUTH_CLIENT_SECRET]).size !== 3) {
+    throw new Error('Use independent Telegram webhook, OTP and OAuth secrets.');
+  }
+  return {
+    ...config,
+    telegram: {
+      token: secrets.TELEGRAM_BOT_TOKEN,
+      username: secrets.TELEGRAM_BOT_USERNAME,
+      webhookSecret: secrets.TELEGRAM_WEBHOOK_SECRET,
+      otpSecret: secrets.TELEGRAM_OTP_SECRET,
+      clientSecret: secrets.TELEGRAM_OAUTH_CLIENT_SECRET,
+      redirectUri: `${config.SUPABASE_URL}/auth/v1/callback`,
+    },
+  };
 }
 
 export type Config = ReturnType<typeof readConfig>;
+export type TelegramConfig = NonNullable<Config['telegram']>;

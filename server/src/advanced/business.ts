@@ -10,6 +10,7 @@ import {
 } from './common.js';
 import { attachment, reportPdf, reportWorkbook } from './documents.js';
 import { programInput, refundTotal, reverseForRefund } from './loyalty.js';
+import { queueCustomerNotice } from '../telegram/notices.js';
 import { telegramRoutes } from './telegram.js';
 
 const branchFields = z.strictObject({ name: z.string().trim().min(1).max(120), active: z.boolean() });
@@ -30,7 +31,7 @@ const offerInput = z.strictObject({
   startsAt: instant, endsAt: instant, active: z.boolean().default(false),
 }).refine((offer) => Date.parse(offer.startsAt) < Date.parse(offer.endsAt), { path: ['endsAt'] });
 
-export function businessRoutes(db: PrismaClient, mutationLimit: RequestHandler, exportLimit: RequestHandler) {
+export function businessRoutes(db: PrismaClient, mutationLimit: RequestHandler, exportLimit: RequestHandler, telegramEnabled = false) {
   const routes = Router({ mergeParams: true });
 
   routes.use(async (req, res, next) => {
@@ -214,6 +215,7 @@ export function businessRoutes(db: PrismaClient, mutationLimit: RequestHandler, 
       if (remaining < 0n) conflict('Refunds cannot exceed the sale total.');
       const refund = await tx.refund.create({ data: { ...input, merchantId, amountTiyin, occurredAt } });
       await reverseForRefund(tx, sale.id, refund.id, remaining);
+      if (telegramEnabled && sale.claimedById) await queueCustomerNotice(tx, sale.claimedById, 'REFUND', refund.id);
       return refund.id;
     }, { merchantId }, true);
   });

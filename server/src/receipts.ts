@@ -66,7 +66,10 @@ async function authorizedTerminal(tx: Prisma.TransactionClient, actor: Actor, te
   return terminal;
 }
 
-export function createReceiptService(db: PrismaClient, appOrigin: string, onClaim: (userId: string) => void) {
+export function createReceiptService(
+  db: PrismaClient, appOrigin: string, onClaim: (userId: string) => void,
+  queueClaim?: (tx: Prisma.TransactionClient, userId: string, receiptId: string) => Promise<void>,
+) {
   async function ingest(actor: Actor, input: ReceiptInput, idempotencyKey: string) {
     const occurredAt = new Date(input.occurredAt);
     if (occurredAt.getTime() > Date.now() + 5 * 60_000) {
@@ -186,6 +189,7 @@ export function createReceiptService(db: PrismaClient, appOrigin: string, onClai
       await ensureUser(tx, actor.id);
       await tx.receipt.update({ where: { id: receipt.id }, data: { claimedById: actor.id, claimedAt: now } });
       await tx.auditLog.create({ data: audit(receipt.merchantId, actor, 'RECEIPT_CLAIMED', receipt.id) });
+      await queueClaim?.(tx, actor.id, receipt.id);
       return receipt.id;
     });
     onClaim(actor.id);

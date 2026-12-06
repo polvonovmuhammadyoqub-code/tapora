@@ -51,6 +51,8 @@ The integration tests run against the migrated and seeded local Compose stack wi
 
 [API contracts for Antigravity](docs/api-phase2.md) cover business reporting, catalog and inventory, refunds, and customer intelligence routes. [Phase 2 operations](docs/phase2-operations.md) describes optional Telegram configuration and the assistant privacy boundary.
 
+[Customer Telegram authentication and notifications](docs/telegram.md) covers OTP sign-in, wallet synchronization, bot settings, Super Admin broadcasts and the approved rollout procedure.
+
 ## Pilot verification
 
 [Verification and release gates](docs/pilot-verification.md) links the endpoint checks, Render release steps, backup rehearsal, and POS hardware acceptance checklist. [Antigravity examples](docs/antigravity-integration.md) show auth, receipts, analytics and downloads.

@@ -34,6 +34,7 @@ model User {
   receipts          Receipt[]
   cashierReceipts   Receipt[]         @relation("ReceiptCashier")
   familyInvitations FamilyShare[]     @relation("ShareRecipient")
+  telegramCustomer  TelegramCustomer?
 }
 
 model Merchant {
@@ -118,6 +119,7 @@ model Receipt {
   warranties     Warranty[]
   shares         FamilyShare[]
   loyaltyAward   LoyaltyAward?
+  settledCashback CashbackSettlement[]
 
   @@unique([id, merchantId])
   @@unique([id, claimedById])
@@ -446,4 +448,144 @@ model TelegramDelivery {
 
   @@unique([merchantId, period, periodStart])
   @@index([state, createdAt])
+}
+
+enum TelegramLocale {
+  uz
+  ru
+  en
+}
+
+enum TelegramNoticeKind {
+  RECEIPT
+  REFUND
+  CASHBACK
+  WARRANTY
+  SECURITY
+  UPDATE
+  PROMOTION
+  TEST
+}
+
+enum TelegramNoticeState {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  UNKNOWN
+  CANCELLED
+}
+
+// The opaque primary key is the OAuth subject. A retired subject is never reused.
+model TelegramCustomer {
+  id               String                 @id @default(uuid()) @db.Uuid
+  telegramId       String?                @unique @db.VarChar(16)
+  userId           String?                @unique @db.Uuid
+  user             User?                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  linkUserId       String?                @db.Uuid
+  linkUntil        DateTime?              @db.Timestamptz(3)
+  revokedUserId    String?                @db.Uuid
+  revokedAt        DateTime?              @db.Timestamptz(3)
+  connectedAt      DateTime?              @db.Timestamptz(3)
+  locale           TelegramLocale         @default(uz)
+  receiptNotices   Boolean                @default(true)
+  refundNotices    Boolean                @default(true)
+  warrantyNotices  Boolean                @default(true)
+  cashbackNotices  Boolean                @default(true)
+  updateNotices    Boolean                @default(false)
+  promotionNotices Boolean                @default(false)
+  testNotices      Boolean                @default(false)
+  lastOtpAt        DateTime?              @db.Timestamptz(3)
+  otpWindow        DateTime?              @db.Timestamptz(3)
+  otpCount         Int                    @default(0)
+  createdAt        DateTime               @default(now()) @db.Timestamptz(3)
+  challenges       TelegramAuthChallenge[]
+  notices          TelegramNotice[]
+
+  @@index([revokedUserId, revokedAt])
+  @@index([userId, locale])
+}
+
+model TelegramAuthChallenge {
+  id                 String            @id @default(uuid()) @db.Uuid
+  browserHash        String            @unique @db.Char(64)
+  startHash          String            @unique @db.Char(64)
+  state              String            @unique @db.VarChar(512)
+  pkce               String            @db.Char(43)
+  linkUserId         String?           @db.Uuid
+  customerId         String?           @db.Uuid
+  customer           TelegramCustomer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  expiresAt          DateTime          @db.Timestamptz(3)
+  otpHash            String?           @db.Char(64)
+  otpExpiresAt       DateTime?         @db.Timestamptz(3)
+  attempts           Int               @default(0)
+  approvedAt         DateTime?         @db.Timestamptz(3)
+  codeHash           String?           @unique @db.Char(64)
+  codeExpiresAt      DateTime?         @db.Timestamptz(3)
+  codeUsedAt         DateTime?         @db.Timestamptz(3)
+  providerHash       String?           @unique @db.Char(64)
+  providerExpiresAt  DateTime?         @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@index([customerId])
+}
+
+model TelegramUpdate {
+  id         BigInt   @id
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([receivedAt])
+}
+
+model TelegramCampaign {
+  id          String             @id @default(uuid()) @db.Uuid
+  actorId     String             @db.Uuid
+  kind        TelegramNoticeKind
+  audience    TelegramLocale?
+  targetId    String?            @db.Uuid
+  textUz      String             @db.VarChar(1500)
+  textRu      String?            @db.VarChar(1500)
+  textEn      String?            @db.VarChar(1500)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  notices     TelegramNotice[]
+
+  @@index([createdAt, id])
+}
+
+model TelegramNotice {
+  id                String              @id @default(uuid()) @db.Uuid
+  eventKey          String              @unique @db.VarChar(140)
+  customerId        String              @db.Uuid
+  customer          TelegramCustomer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  userId            String              @db.Uuid
+  kind              TelegramNoticeKind
+  resourceId        String?             @db.Uuid
+  campaignId        String?             @db.Uuid
+  campaign          TelegramCampaign?   @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  state             TelegramNoticeState @default(PENDING)
+  attempts          Int                 @default(0)
+  nextAttemptAt     DateTime            @default(now()) @db.Timestamptz(3)
+  attemptedAt       DateTime?           @db.Timestamptz(3)
+  completedAt       DateTime?           @db.Timestamptz(3)
+  providerMessageId String?             @db.VarChar(20)
+  failure           String?             @db.VarChar(32)
+  createdAt         DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@index([state, nextAttemptAt, id])
+  @@index([state, attemptedAt])
+  @@index([customerId, createdAt])
+  @@index([campaignId, state])
+}
+
+// An approved payment reconciler can insert settlements. The web runtime only reads them.
+model CashbackSettlement {
+  id          String   @id @default(uuid()) @db.Uuid
+  receiptId   String   @db.Uuid
+  ownerId     String   @db.Uuid
+  paymentRef  String   @unique @db.VarChar(160)
+  amountTiyin BigInt
+  settledAt   DateTime @db.Timestamptz(3)
+  receipt     Receipt  @relation(fields: [receiptId, ownerId], references: [id, claimedById], onDelete: Restrict)
+
+  @@index([ownerId, settledAt, id])
 }

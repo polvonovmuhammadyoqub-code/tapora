@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import type { Prisma, PrismaClient, StaffRole } from './generated/prisma/client.js';
 import type { Config } from './config.js';
+import { authFactors, authorizeTelegramSession } from './telegram/identity.js';
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -9,7 +10,9 @@ export class ApiError extends Error {
   }
 }
 
-export type Human = { type: 'USER'; id: string };
+export type Human = {
+  type: 'USER'; id: string; telegramSession?: boolean; passwordAt?: number; verifiedEmail?: boolean;
+};
 export type Actor = Human | { type: 'TERMINAL'; id: string; credentialHash: string };
 export const managers: StaffRole[] = ['OWNER', 'MANAGER'];
 
@@ -38,7 +41,12 @@ export function createAuth(config: Config, db: PrismaClient) {
       if (!data.user || data.user.is_anonymous) {
         throw new ApiError(401, 'UNAUTHENTICATED', 'Use a valid access token.');
       }
-      return { type: 'USER', id: data.user.id };
+      const factors = authFactors(data.user, token);
+      const telegramSession = await authorizeTelegramSession(db, data.user.id, factors, config.TELEGRAM_AUTH_ENABLED);
+      return {
+        type: 'USER', id: data.user.id, telegramSession,
+        passwordAt: factors.passwordAt, verifiedEmail: factors.verifiedEmail,
+      };
     } finally {
       verifications--;
     }

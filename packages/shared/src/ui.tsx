@@ -32,6 +32,7 @@ export async function request<T>(path: string, token?: string, options: RequestI
       body?.error?.code,
     );
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -622,14 +623,17 @@ export function SignInCard({
   subtitle,
   hintEmail,
   section = 'Receipts',
+  allowRegistration = section === 'Receipts',
+  recoveryPath = '/',
 }: {
   client: SupabaseClient;
   subtitle?: string;
   hintEmail?: string;
   section?: string;
+  allowRegistration?: boolean;
+  recoveryPath?: string;
 }) {
   const { t } = useI18n();
-  const allowRegistration = section === 'Receipts';
   const emailInputId = useId();
   const passwordInputId = useId();
 
@@ -674,7 +678,7 @@ export function SignInCard({
       setBusy(true);
       try {
         const reply = await client.auth.resetPasswordForEmail(trimmedEmail, {
-          redirectTo: window.location.origin,
+          redirectTo: new URL(recoveryPath, window.location.origin).href,
         });
         if (reply.error) {
           setError(reply.error.message || t.signInUnavailable);
@@ -921,6 +925,7 @@ export function SignInCard({
 }
 
 export function useSupabaseAuth(section: string) {
+  const [config, setConfig] = useState<PublicConfig>();
   const [client, setClient] = useState<SupabaseClient>();
   const [session, setSession] = useState<Session | null>();
   const [error, setError] = useState('');
@@ -934,8 +939,12 @@ export function useSupabaseAuth(section: string) {
     ]).then(([config, { createClient }]) => {
       if (controller.signal.aborted) return;
       const instance = createClient(config.supabaseUrl, config.supabasePublishableKey, {
-        auth: { storageKey: `tapora-${section.toLowerCase()}`, detectSessionInUrl: false },
+        auth: {
+          storageKey: `tapora-${section.toLowerCase()}`, detectSessionInUrl: false,
+          flowType: section === 'Receipts' && config.telegram ? 'pkce' : 'implicit',
+        },
       });
+      setConfig(config);
       setClient(instance);
       const listener = instance.auth.onAuthStateChange((_event, next) => setSession(next));
       unsubscribe = () => {
@@ -954,8 +963,20 @@ export function useSupabaseAuth(section: string) {
     else setError('');
   }
 
-  return { client, session, error, signOut };
+  return { client, session, config, error, signOut };
 }
+
+type WorkspaceContext = { client: SupabaseClient; config: PublicConfig };
+type AuthWorkspaceProps = {
+  section: string;
+  title: string;
+  description: string;
+  wide?: boolean;
+  hintEmail?: string;
+  renderSignIn?: (props: WorkspaceContext & { emailCard: ReactNode }) => ReactNode;
+  unauthenticatedRender?: (props: { client: SupabaseClient; signInCard: ReactNode }) => ReactNode;
+  children: (session: Session, context: WorkspaceContext) => ReactNode;
+};
 
 function AuthWorkspaceInner({
   section,
@@ -963,32 +984,33 @@ function AuthWorkspaceInner({
   description,
   wide = false,
   hintEmail,
+  renderSignIn,
   unauthenticatedRender,
   children,
-}: {
-  section: string;
-  title: string;
-  description: string;
-  wide?: boolean;
-  hintEmail?: string;
-  unauthenticatedRender?: (props: { client: SupabaseClient; signInCard: ReactNode }) => ReactNode;
-  children: (session: Session) => ReactNode;
-}) {
+}: AuthWorkspaceProps) {
   const { t } = useI18n();
-  const { client, session, error, signOut } = useSupabaseAuth(section);
+  const { client, session, config, error, signOut } = useSupabaseAuth(section);
+  const isCustomer = section === 'Receipts';
+  const context = client && config ? { client, config } : undefined;
+  const emailCard = client ? (
+    <SignInCard
+      client={client} subtitle={description} hintEmail={hintEmail} section={section}
+      allowRegistration={isCustomer && !config?.telegram}
+      recoveryPath={isCustomer && config?.telegram ? '/account/recovery' : '/'}
+    />
+  ) : null;
+  const signInCard = context && renderSignIn ? renderSignIn({ ...context, emailCard }) : emailCard;
 
   if (session === null && client && unauthenticatedRender) {
     return (
       <>
         {unauthenticatedRender({
           client,
-          signInCard: <SignInCard client={client} subtitle={description} hintEmail={hintEmail} section={section} />,
+          signInCard,
         })}
       </>
     );
   }
-
-  const isCustomer = section === 'Receipts';
 
   return (
     <Shell
@@ -999,7 +1021,7 @@ function AuthWorkspaceInner({
       bottomClearance={isCustomer && Boolean(session)}
     >
       {error && <div className="mb-4"><Notice error>{error}</Notice></div>}
-      {session && <div key={session.user.id} className="animate-fade-in">{children(session)}</div>}
+      {session && context && <div key={session.user.id} className="animate-fade-in">{children(session, context)}</div>}
       {session === null && client && (
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-center py-4 sm:py-10">
           {!isCustomer && (
@@ -1008,7 +1030,7 @@ function AuthWorkspaceInner({
               <p className="mt-1.5 max-w-lg text-sm text-[var(--text-secondary)]">{description}</p>
             </div>
           )}
-          <SignInCard client={client} subtitle={description} hintEmail={hintEmail} section={section} />
+          {signInCard}
           <a
             href="/"
             className="mt-5 inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)] transition hover:text-[var(--emerald)]"
@@ -1028,15 +1050,7 @@ function AuthWorkspaceInner({
   );
 }
 
-export function AuthWorkspace(props: {
-  section: string;
-  title: string;
-  description: string;
-  wide?: boolean;
-  hintEmail?: string;
-  unauthenticatedRender?: (props: { client: SupabaseClient; signInCard: ReactNode }) => ReactNode;
-  children: (session: Session) => ReactNode;
-}) {
+export function AuthWorkspace(props: AuthWorkspaceProps) {
   return (
     <AppProviders>
       <AuthWorkspaceInner {...props} />
