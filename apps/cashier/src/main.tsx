@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   simulatedSale,
-  type ClaimChannel, type Handoff, type IngestionResult, type Paged, type PaymentMethod,
+  type ClaimChannel, type StartedPairing, type IngestionResult, type Paged, type PaymentMethod,
   type ProductRow, type Profile, type ReceiptInput, type TerminalInfo,
 } from '@tapora/shared';
 import { receiptInput } from '@tapora/shared/validation';
@@ -12,10 +12,11 @@ import {
   RefreshIcon, SearchIcon, TrashIcon, WifiOffIcon,
 } from '@tapora/shared/icons';
 import {
-  AuthWorkspace, CopyButton, EmptyState, NonFiscal, Notice, PageTitle, RequestError,
+  AuthWorkspace, EmptyState, NonFiscal, Notice, PageTitle, RequestError,
   SkeletonList, errorText, request, useOnlineStatus, useResource,
 } from '@tapora/shared/ui';
 import '@tapora/shared/theme.css';
+import { PairingPanel } from './PairingPanel';
 
 interface CartLine {
   name: string;
@@ -92,7 +93,7 @@ function Countdown({ expiresAt }: { expiresAt: string }) {
 }
 
 function CashierPos({ token }: { token: string }) {
-  const { t, money, dateTime } = useI18n();
+  const { t, money } = useI18n();
   const online = useOnlineStatus();
   const { data: terminals, error: terminalError } = useResource<TerminalInfo[]>('/terminals', token);
   const { data: profile } = useResource<Profile>('/me', token);
@@ -125,7 +126,7 @@ function CashierPos({ token }: { token: string }) {
 
   const [pending, setPending] = useState<{ key: string; sale: ReceiptInput }>();
   const [activeReceipt, setActiveReceipt] = useState<{ id: string; externalSaleId: string; totalTiyin: number }>();
-  const [handoff, setHandoff] = useState<Handoff>();
+  const [handoff, setHandoff] = useState<{ pairing: StartedPairing; channel: ClaimChannel }>();
   const [sessionHistory, setSessionHistory] = useState<SessionSale[]>([]);
   const [offlineQueue, setOfflineQueue] = useState<OfflineEntry[]>([]);
 
@@ -345,11 +346,8 @@ function CashierPos({ token }: { token: string }) {
     setError('');
     setHandoff(undefined);
     try {
-      const res = await request<Handoff>(`/staff/receipts/${target.id}/handoff`, token, {
-        method: 'POST',
-        body: JSON.stringify({ channel }),
-      });
-      setHandoff(res);
+      const pairing = await request<StartedPairing>(`/staff/receipts/${target.id}/pairings`, token, { method: 'POST' });
+      setHandoff({ pairing, channel });
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -632,7 +630,7 @@ function CashierPos({ token }: { token: string }) {
             <section className="tapora-surface rounded-3xl p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-bold">{t.cashier.handoff}</h2>
-                {handoff && <Countdown expiresAt={handoff.expiresAt} />}
+                {handoff && <Countdown expiresAt={handoff.pairing.expiresAt} />}
               </div>
 
               {activeReceipt ? (
@@ -663,43 +661,8 @@ function CashierPos({ token }: { token: string }) {
                     </button>
                   </div>
 
-                  {handoff && (
-                    <div className="space-y-4 border-t border-[var(--border-color)] pt-4 animate-fade-up">
-                      {handoff.qrImage ? (
-                        <div className="flex flex-col items-center rounded-2xl bg-white p-4 shadow-inner">
-                          <img
-                            className="h-52 w-52"
-                            width={288}
-                            height={288}
-                            alt="Scan to claim this receipt"
-                            src={handoff.qrImage}
-                          />
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center gap-2 rounded-2xl bg-[var(--bg-emerald-soft)] p-5 text-center">
-                          <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#10B981] to-[#065F46] text-[#F7F5EF]">
-                            <NfcIcon size={28} />
-                          </div>
-                          <p className="text-xs font-bold text-[var(--emerald)] dark:text-[var(--mint)]">{t.cashier.nfcReady}</p>
-                        </div>
-                      )}
-
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {t.cashier.expiresAtLabel}: {dateTime(handoff.expiresAt)} UZT
-                      </p>
-
-                      <label className="block space-y-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-                        <span>{handoff.channel === 'QR' ? t.cashier.claimLinkLabel : t.cashier.pairLinkLabel}</span>
-                        <input
-                          className="tapora-input font-mono text-xs"
-                          value={handoff.url}
-                          readOnly
-                          onFocus={(e) => e.currentTarget.select()}
-                        />
-                      </label>
-                      <CopyButton value={handoff.url} />
-                    </div>
-                  )}
+                  {handoff && <PairingPanel key={handoff.pairing.id} pairing={handoff.pairing}
+                    token={token} nfc={handoff.channel === 'NFC'} />}
                 </>
               ) : (
                 <p className="text-sm text-[var(--text-muted)]">{t.cashier.handoffPrompt}</p>

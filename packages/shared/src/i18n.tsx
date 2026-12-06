@@ -1509,3 +1509,33 @@ export function useI18n() {
   }
   return ctx;
 }
+
+export const retailCopy = {
+  uz: {
+    receipt: 'Raqamli chek', checkoutCode: 'Sotuv kodi', connect: 'Chekni olish', phoneCode: 'Telefondagi tasdiqlash kodi',
+    verifyPhone: 'Xaridor telefonidagi kodni tekshiring va kiriting.', confirm: 'Tasdiqlash', cancel: 'Bekor qilish',
+    nfcUrl: 'Doimiy NFC manzili', wallet: 'Tapora hamyoniga saqlash', keepViewing: 'Chekka qaytish',
+    enterCode: 'Kassirdan shu xarid kodini so‘rang yoki QR orqali o‘ting.',
+    showCode: 'Bu kodni kassirga ko‘rsating.', expired: 'Seans tugadi. Kassirdan yangi kod so‘rang.',
+    states: { WAITING: 'Kutilmoqda', CONNECTED: 'Xaridor ulandi', CONFIRMED: 'Tasdiqlandi',
+      COMPLETED: 'Yakunlandi', EXPIRED: 'Muddati tugadi', CANCELLED: 'Bekor qilindi' },
+  },
+  ru: {
+    receipt: 'Цифровой чек', checkoutCode: 'Код покупки', connect: 'Получить чек', phoneCode: 'Код подтверждения с телефона',
+    verifyPhone: 'Проверьте и введите код с телефона покупателя.', confirm: 'Подтвердить', cancel: 'Отменить',
+    nfcUrl: 'Постоянная ссылка NFC', wallet: 'Сохранить в кошелёк Tapora', keepViewing: 'Вернуться к чеку',
+    enterCode: 'Попросите у кассира код этой покупки или отсканируйте QR.',
+    showCode: 'Покажите этот код кассиру.', expired: 'Сеанс закончился. Попросите у кассира новый код.',
+    states: { WAITING: 'Ожидание', CONNECTED: 'Покупатель подключился', CONFIRMED: 'Подтверждено',
+      COMPLETED: 'Завершено', EXPIRED: 'Срок истёк', CANCELLED: 'Отменено' },
+  },
+  en: {
+    receipt: 'Digital receipt', checkoutCode: 'Checkout code', connect: 'Get receipt', phoneCode: 'Phone confirmation code',
+    verifyPhone: 'Check the code on the customer’s phone and enter it here.', confirm: 'Confirm', cancel: 'Cancel',
+    nfcUrl: 'Permanent NFC link', wallet: 'Save to Tapora Wallet', keepViewing: 'Back to receipt',
+    enterCode: 'Ask the cashier for the code for this sale or scan its QR.',
+    showCode: 'Show this code to the cashier.', expired: 'This session ended. Ask the cashier for a new code.',
+    states: { WAITING: 'Waiting', CONNECTED: 'Customer connected', CONFIRMED: 'Confirmed',
+      COMPLETED: 'Completed', EXPIRED: 'Expired', CANCELLED: 'Cancelled' },
+  },
+} as const;

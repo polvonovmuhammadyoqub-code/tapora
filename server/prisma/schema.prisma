@@ -72,6 +72,7 @@ model Terminal {
   name           String    @db.VarChar(120)
   active         Boolean   @default(true)
   credentialHash String?   @unique @db.Char(64)
+  publicId       String    @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   store          Store     @relation(fields: [merchantId, storeId], references: [merchantId, id])
   receipts       Receipt[]
 
@@ -111,6 +112,7 @@ model Receipt {
   claimedBy      User?            @relation(fields: [claimedById], references: [id], onDelete: Restrict)
   items          ReceiptItem[]
   claimTokens    ClaimToken[]
+  handoffSessions HandoffSession[]
   paymentMethod  PaymentMethod    @default(UNKNOWN)
   cashierId      String?          @db.Uuid
   cashier        User?            @relation("ReceiptCashier", fields: [cashierId], references: [id], onDelete: Restrict)
@@ -162,6 +164,32 @@ model ClaimToken {
   receipt    Receipt      @relation(fields: [receiptId], references: [id])
 
   @@index([receiptId])
+}
+
+model HandoffSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  receiptId   String    @db.Uuid
+  codeDigest  String    @unique @db.Char(64)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  receipt     Receipt   @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  connections HandoffConnection[]
+
+  @@index([receiptId])
+}
+
+model HandoffConnection {
+  id          String    @id @default(uuid()) @db.Uuid
+  sessionId   String    @db.Uuid
+  proofDigest String    @unique @db.Char(64)
+  checkCode   String    @db.Char(8)
+  approvedAt  DateTime? @db.Timestamptz(3)
+  guestUntil  DateTime? @db.Timestamptz(3)
+  savedAt     DateTime? @db.Timestamptz(3)
+  session     HandoffSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, checkCode])
 }
 
 model AuditLog {

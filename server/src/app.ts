@@ -14,7 +14,7 @@ import { createDatabase } from './db.js';
 import {
   claimChannel, claimToken, identifier, receiptInput, uuid,
 } from '@tapora/shared/validation';
-import { receiptUpdatedEvent, telegramProvider } from '@tapora/shared';
+import { claimTokenPattern, pairingCodePattern, receiptUpdatedEvent, telegramProvider } from '@tapora/shared';
 import express, { type Request, type RequestHandler, type ErrorRequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
@@ -22,7 +22,9 @@ import { Server } from 'socket.io';
 import { z } from 'zod';
 import type { Config } from './config.js';
 import { createReceiptService } from './receipts.js';
-import { type Actor, type Human, ApiError, createAuth, managers, requireRole } from './security.js';
+import { createHandoffs, guestAccessMs } from './handoffs.js';
+import { attachment, receiptPdf } from './advanced/documents.js';
+import { type Actor, type Human, ApiError, createAuth, digest, managers, requireRole } from './security.js';
 import { createTelegramAuth } from './telegram/auth.js';
 import { telegramWebhook } from './telegram/bot.js';
 import { createReceiptLinks } from './telegram/links.js';
@@ -83,6 +85,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   const receipts = createReceiptService(db, config.APP_ORIGIN, (userId) => {
     io.to(customerRoom(userId)).emit(receiptUpdatedEvent);
   }, telegram ? (tx, userId, receiptId) => queueCustomerNotice(tx, userId, 'RECEIPT', receiptId) : undefined);
+  const handoffs = createHandoffs(db, config.APP_ORIGIN, receipts);
 
   app.disable('x-powered-by');
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
@@ -156,6 +159,29 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   const issueLimit = limiter(45, 60_000, true);
   const advancedLimit = limiter(60, 60_000, true);
   const exportLimit = limiter(12, 60_000, true);
+  const connectLimit = limiter(18, 60_000);
+  const guestExportLimit = limiter(12, 60_000);
+  const secureCookie = config.APP_ORIGIN.startsWith('https://');
+  const cookieName = (id: string) => `${secureCookie ? '__Secure-' : ''}tapora_handoff_${id}`;
+  const requireBrowserOrigin: RequestHandler = (req, _res, next) => {
+    const origin = req.get('Origin');
+    if ((origin && origin !== config.APP_ORIGIN && !devOrigins.includes(origin)) ||
+        req.get('Sec-Fetch-Site') === 'cross-site') {
+      throw new ApiError(403, 'FORBIDDEN', 'Use Tapora to complete this handoff.');
+    }
+    next();
+  };
+
+  function proof(req: Request, id: string) {
+    const prefix = `${cookieName(id)}=`;
+    const matches = req.get('Cookie')?.split(';').map((value) => value.trim())
+      .filter((value) => value.startsWith(prefix)) ?? [];
+    const value = matches[0]?.slice(prefix.length);
+    if (matches.length !== 1 || !value || !claimTokenPattern.test(value)) {
+      throw new ApiError(404, 'PAIRING_NOT_FOUND', 'That checkout session is unavailable.');
+    }
+    return value;
+  }
 
   api.use('/business/:merchantId', staff, businessRoutes(db, advancedLimit, exportLimit, Boolean(telegram)));
   const customer = express.Router();
@@ -211,7 +237,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
           : { OR: staff.map(({ merchantId, storeId }) => ({ merchantId, ...(storeId && { storeId }) })) }),
       },
       select: {
-        id: true, name: true, merchantId: true,
+        id: true, name: true, merchantId: true, publicId: true,
         store: { select: { name: true, merchant: { select: { name: true } } } },
       },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
@@ -234,6 +260,51 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     const { channel } = z.strictObject({ channel: claimChannel }).parse(req.body);
     const id = uuid.parse(req.params.receiptId);
     res.status(201).json(await receipts.issue(res.locals.actor as Human, id, channel));
+  });
+
+  api.post('/staff/receipts/:receiptId/pairings', staff, issueLimit, async (req, res) => {
+    const id = uuid.parse(req.params.receiptId);
+    res.status(201).json(await handoffs.start(res.locals.actor as Human, id));
+  });
+  api.get('/staff/pairings/:id', staff, async (req, res) => {
+    res.json(await handoffs.staffSession(res.locals.actor as Human, uuid.parse(req.params.id)));
+  });
+  api.post('/staff/pairings/:id/confirm', staff, issueLimit, async (req, res) => {
+    const input = z.strictObject({ checkCode: z.string().regex(/^\d{8}$/) }).parse(req.body);
+    res.json(await handoffs.staffSession(res.locals.actor as Human, uuid.parse(req.params.id), input));
+  });
+  api.post('/staff/pairings/:id/cancel', staff, issueLimit, async (req, res) => {
+    res.json(await handoffs.staffSession(res.locals.actor as Human, uuid.parse(req.params.id), 'cancel'));
+  });
+  api.post('/handoffs/connect', requireBrowserOrigin, connectLimit, async (req, res) => {
+    const { code, terminalPublicId } = z.strictObject({
+      code: z.string().regex(pairingCodePattern), terminalPublicId: uuid.optional(),
+    }).parse(req.body);
+    const { proof, ...pairing } = await handoffs.connect(code, terminalPublicId);
+    res.cookie(cookieName(pairing.id), proof, {
+      secure: secureCookie, httpOnly: true, sameSite: 'strict',
+      path: `/api/v1/handoffs/${pairing.id}`, maxAge: guestAccessMs + 3 * 60_000,
+    });
+    res.status(201).json(pairing);
+  });
+  api.get('/handoffs/:id/status', requireBrowserOrigin, async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    res.json(await handoffs.customerStatus(id, proof(req, id)));
+  });
+  api.post('/handoffs/:id/complete', requireBrowserOrigin, async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const browser = proof(req, id);
+    const actor = req.get('Authorization') ? await auth.authenticate(req.get('Authorization')) as Human : undefined;
+    res.json(await handoffs.complete(id, browser, actor));
+  });
+  api.get('/handoffs/:id/receipt', requireBrowserOrigin, async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    res.json(await receipts.guestDetail(id, digest(proof(req, id))));
+  });
+  api.get('/handoffs/:id/pdf', requireBrowserOrigin, guestExportLimit, async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    const receipt = await receipts.guestDetail(id, digest(proof(req, id)));
+    attachment(res, await receiptPdf(receipt), 'tapora-receipt.pdf', 'pdf');
   });
 
   api.post('/claims', human, claimLimit, async (req, res) => {
@@ -285,7 +356,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
       });
     }
     const paths = isCustomer ? [
-      '/', '/claim', '/pair', '/receipt/:receiptId',
+      '/', '/claim', '/pair', '/receipt/:receiptId', '/tap/:terminalPublicId', '/handoff', '/handoff/:id', '/handoff/:id/save',
       ...(telegram ? ['/telegram/authorize', '/telegram/callback', '/telegram/receipt', '/account/recovery'] : []),
     ] : [`${base}/`];
     app.get(paths, (_req, res, next) => {

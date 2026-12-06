@@ -52,7 +52,35 @@ export interface TerminalInfo {
   merchantId: string;
   merchantName: string;
   storeName: string;
+  publicId?: string;
 }
+
+export type PairingState = 'WAITING' | 'CONNECTED' | 'CONFIRMED' | 'COMPLETED' | 'EXPIRED' | 'CANCELLED';
+
+export interface PairingStatus {
+  id: string;
+  state: PairingState;
+  expiresAt: string;
+}
+
+export interface StartedPairing extends PairingStatus {
+  code: string;
+  nfcUrl: string;
+  qrUrl: string;
+  qrImage: string;
+}
+
+export interface CustomerPairing extends PairingStatus {
+  checkCode: string;
+}
+
+export interface PairingCompletion {
+  receiptId: string;
+  saved: boolean;
+  guestUntil: string;
+}
+
+export const pairingCodePattern = /^[A-F0-9]{12}$/;
 
 export interface Profile {
   id: string;

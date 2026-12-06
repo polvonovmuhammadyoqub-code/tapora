@@ -64,7 +64,7 @@ const copies = {
 };
 const useCopy = () => copies[useI18n().lang];
 const continuationKey = 'tapora-telegram-continuation';
-const destination = /^(?:\/|\/claim|\/pair|\/telegram\/receipt|\/receipt\/[a-f0-9-]{36})$/i;
+const destination = /^(?:\/|\/claim|\/pair|\/telegram\/receipt|\/receipt\/[a-f0-9-]{36}|\/handoff\/[a-f0-9-]{36}\/save)$/i;
 const validSecret = /^[A-Za-z0-9_-]{43,350}$/;
 type Continuation = { path: string; fragment: string; expiresAt: number; profile: boolean };
 

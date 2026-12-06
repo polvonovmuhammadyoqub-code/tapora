@@ -30,7 +30,7 @@ function audit(merchantId: string, actor: Actor, action: Prisma.AuditLogUnchecke
   return { merchantId, actorId: actor.id, actorType: actor.type, action, resourceId };
 }
 
-async function lockReceipt(tx: Prisma.TransactionClient, id: string, scope: Prisma.Sql) {
+export async function lockReceipt(tx: Prisma.TransactionClient, id: string, scope: Prisma.Sql = Prisma.sql`TRUE`) {
   const rows = await tx.$queryRaw<Array<{ id: string; merchantId: string; claimedById: string | null }>>(
     Prisma.sql`SELECT r.id, r."merchantId", r."claimedById" FROM "tapora"."Receipt" r
               WHERE r.id = ${id}::uuid AND ${scope} FOR UPDATE OF r`,
@@ -38,16 +38,16 @@ async function lockReceipt(tx: Prisma.TransactionClient, id: string, scope: Pris
   return rows[0];
 }
 
-async function databaseTime(tx: Prisma.TransactionClient) {
+export async function databaseTime(tx: Prisma.TransactionClient) {
   const rows = await tx.$queryRaw<Array<{ at: Date }>>`SELECT clock_timestamp() AS at`;
   const row = rows[0];
   if (!row) throw new Error('Database clock unavailable.');
   return row.at;
 }
 
-async function authorizedTerminal(tx: Prisma.TransactionClient, actor: Actor, terminalId: string) {
-  const terminals = await tx.$queryRaw<Array<{ id: string; merchantId: string; storeId: string }>>`
-    SELECT t.id, t."merchantId", t."storeId"
+export async function authorizedTerminal(tx: Prisma.TransactionClient, actor: Actor, terminalId: string) {
+  const terminals = await tx.$queryRaw<Array<{ id: string; merchantId: string; storeId: string; publicId: string }>>`
+    SELECT t.id, t."merchantId", t."storeId", t."publicId"
     FROM "tapora"."Terminal" t JOIN "tapora"."Store" s ON (s.id, s."merchantId") = (t."storeId", t."merchantId")
     WHERE t.id = ${terminalId}::uuid AND t.active AND s.active
       AND (${actor.type} = 'USER' OR (t.id = ${actor.id}::uuid AND t."credentialHash" = ${actor.type === 'TERMINAL' ? actor.credentialHash : null}))
@@ -70,6 +70,15 @@ export function createReceiptService(
   db: PrismaClient, appOrigin: string, onClaim: (userId: string) => void,
   queueClaim?: (tx: Prisma.TransactionClient, userId: string, receiptId: string) => Promise<void>,
 ) {
+  async function assignLocked(tx: Prisma.TransactionClient, actor: Human, receipt: {
+    id: string; merchantId: string;
+  }, at: Date) {
+    await ensureUser(tx, actor.id);
+    await tx.receipt.update({ where: { id: receipt.id }, data: { claimedById: actor.id, claimedAt: at } });
+    await tx.auditLog.create({ data: audit(receipt.merchantId, actor, 'RECEIPT_CLAIMED', receipt.id) });
+    await queueClaim?.(tx, actor.id, receipt.id);
+  }
+
   async function ingest(actor: Actor, input: ReceiptInput, idempotencyKey: string) {
     const occurredAt = new Date(input.occurredAt);
     if (occurredAt.getTime() > Date.now() + 5 * 60_000) {
@@ -156,6 +165,11 @@ export function createReceiptService(
       if (!receipt) notFound();
       if (receipt.claimedById) throw new ApiError(409, 'ALREADY_CLAIMED', 'This receipt was already claimed.');
       const now = await databaseTime(tx);
+      if (await tx.handoffSession.findFirst({ where: {
+        receiptId, OR: [{ completedAt: { not: null } }, { cancelledAt: null, expiresAt: { gt: now } }],
+      }, select: { id: true } })) {
+        throw new ApiError(409, 'HANDOFF_CONFLICT', 'This receipt uses a checkout pairing session.');
+      }
       const expiry = new Date(now.getTime() + 5 * 60_000);
       await tx.claimToken.updateMany({
         where: { receiptId, consumedAt: null, revokedAt: null },
@@ -186,10 +200,7 @@ export function createReceiptService(
       if (receipt.claimedById || consumed.count !== 1) {
         throw new ApiError(410, 'HANDOFF_UNAVAILABLE', 'This handoff expired or has already been used. Ask the cashier for help.');
       }
-      await ensureUser(tx, actor.id);
-      await tx.receipt.update({ where: { id: receipt.id }, data: { claimedById: actor.id, claimedAt: now } });
-      await tx.auditLog.create({ data: audit(receipt.merchantId, actor, 'RECEIPT_CLAIMED', receipt.id) });
-      await queueClaim?.(tx, actor.id, receipt.id);
+      await assignLocked(tx, actor, receipt, now);
       return receipt.id;
     });
     onClaim(actor.id);
@@ -207,6 +218,19 @@ export function createReceiptService(
   }
 
   async function ownedDetail(userId: string, receiptId: string, client: Prisma.TransactionClient = db) {
+    return detailForScope(client, Prisma.sql`r.id = ${receiptId}::uuid AND r."claimedById" = ${userId}::uuid`);
+  }
+
+  async function guestDetail(sessionId: string, proofDigest: string) {
+    return detailForScope(db, Prisma.sql`r."claimedById" IS NULL AND EXISTS (
+      SELECT 1 FROM "tapora"."HandoffSession" h
+      JOIN "tapora"."HandoffConnection" c ON c."sessionId" = h.id
+      WHERE h.id = ${sessionId}::uuid AND h."receiptId" = r.id AND h."completedAt" IS NOT NULL
+        AND c."proofDigest" = ${proofDigest} AND c."guestUntil" > clock_timestamp() AND c."savedAt" IS NULL
+    )`);
+  }
+
+  async function detailForScope(client: Prisma.TransactionClient, scope: Prisma.Sql) {
     const rows = await client.$queryRaw<Array<{
       id: string; merchantName: string; storeName: string; occurredAt: Date; totalTiyin: bigint;
       position: number | null; name: string | null; quantity: number | null;
@@ -219,7 +243,7 @@ export function createReceiptService(
       JOIN "tapora"."Terminal" t ON t.id = r."terminalId"
       JOIN "tapora"."Store" s ON s.id = t."storeId"
       LEFT JOIN "tapora"."ReceiptItem" i ON i."receiptId" = r.id
-      WHERE r.id = ${receiptId}::uuid AND r."claimedById" = ${userId}::uuid
+      WHERE ${scope}
       ORDER BY i.position
     `;
     const [receipt] = rows;
@@ -255,5 +279,5 @@ export function createReceiptService(
     }));
   }
 
-  return { ingest, issue, claim, ownedBy, ownedDetail, forMerchant };
+  return { ingest, issue, claim, ownedBy, ownedDetail, forMerchant, assignLocked, notifyClaim: onClaim, guestDetail };
 }

@@ -81,6 +81,17 @@ async function checkHomeScreenIcons(context) {
   await page.close();
 }
 
+async function confirmPhone(cashier, customer) {
+  const display = customer.getByRole('status').locator('strong');
+  await visible(display);
+  const code = await display.textContent();
+  assert.match(code, /^\d{8}$/);
+  const field = label(cashier, 'Phone confirmation code');
+  await visible(field);
+  await field.fill(code);
+  await button(cashier, 'Confirm').click();
+}
+
 async function receiptWallet(context, cashier) {
   await button(cashier, 'Record simulated sale').click();
   await visible(button(cashier, 'Generate QR'));
@@ -90,43 +101,53 @@ async function receiptWallet(context, cashier) {
   await cashier.waitForFunction(() => document.querySelector('img')?.naturalWidth > 0);
   const customer = await context.newPage();
   await customer.goto(await label(cashier, 'Claim link').inputValue());
-  await signIn(customer, 'customer2');
-  assert.equal(new URL(customer.url()).hash, '');
-  await button(customer, 'Save receipt').click();
+  await ensureEnglish(customer);
+  assert.equal(await customer.getByText('Non bread', { exact: true }).count(), 0);
+  await confirmPhone(cashier, customer);
+  const guestStart = performance.now();
   await visible(customer.getByRole('heading', { name: 'Chorsu Market' }));
+  console.log(`Warm browser confirmation to guest display: ${Math.round(performance.now() - guestStart)}ms`);
+  assert.equal(new URL(customer.url()).hash, '');
   await visible(customer.getByText('Non-fiscal', { exact: true }));
   await visible(customer.getByText('Non bread', { exact: true }));
+  const download = customer.waitForEvent('download');
+  await customer.getByRole('link', { name: 'Download PDF', exact: true }).click();
+  assert.equal((await download).suggestedFilename(), 'tapora-receipt.pdf');
+  await customer.reload();
+  await visible(customer.getByText('Non bread', { exact: true }));
+  await customer.getByRole('link', { name: 'Save to Tapora Wallet', exact: true }).click();
+  await signIn(customer, 'customer2');
+  await customer.waitForURL('**/receipt/*');
+  await visible(customer.getByRole('heading', { name: 'Chorsu Market' }));
   const receiptId = new URL(customer.url()).pathname.split('/').at(-1);
   await customer.getByRole('link', { name: '← All receipts' }).click();
   await visible(customer.locator(`a[href="/receipt/${receiptId}"]`));
   assert.equal(await customer.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-
-  const pdf = await customer.evaluate(async (id) => {
-    const session = JSON.parse(localStorage.getItem('tapora-receipts'));
-    const response = await fetch(`/api/v1/customer/receipts/${id}/pdf`, {
-      headers: { Authorization: `Bearer ${session.access_token}` },
-    });
-    const prefix = Array.from(new Uint8Array(await response.arrayBuffer()).slice(0, 5));
-    return { status: response.status, type: response.headers.get('content-type'), prefix };
-  }, receiptId);
-  assert.deepEqual(pdf, { status: 200, type: 'application/pdf', prefix: [37, 80, 68, 70, 45] });
   return customer;
 }
 
 async function checkNfc(cashier, customer) {
-  await button(cashier, 'Record simulated sale').click();
-  await visible(button(cashier, 'Create NFC pairing'));
-  await button(cashier, 'Create NFC pairing').click();
-  const input = label(cashier, 'Pairing link');
-  await visible(input);
-  await customer.goto(origin + '/pair');
-  await ensureEnglish(customer);
-  const code = label(customer, 'Pairing code or link');
-  await visible(code);
-  assert.equal(await customer.getByText('Non bread', { exact: true }).count(), 0);
-  await code.fill(await input.inputValue());
-  await button(customer, 'Save receipt').click();
-  await visible(customer.getByRole('heading', { name: 'Chorsu Market' }));
+  let permanentUrl;
+  for (let i = 0; i < 2; i++) {
+    await button(cashier, 'Record simulated sale').click();
+    await visible(button(cashier, 'Create NFC pairing'));
+    await button(cashier, 'Create NFC pairing').click();
+    const input = label(cashier, 'Permanent NFC link');
+    await visible(input);
+    const url = await input.inputValue();
+    assert.match(new URL(url).pathname, /^\/tap\/[a-f0-9-]{36}$/);
+    if (permanentUrl) assert.equal(url, permanentUrl);
+    permanentUrl = url;
+    await customer.goto(url);
+    await ensureEnglish(customer);
+    assert.equal(await customer.getByText('Non bread', { exact: true }).count(), 0);
+    const code = (await cashier.getByText('Checkout code', { exact: false }).locator('strong').textContent()).trim();
+    await label(customer, 'Checkout code').fill(code);
+    await button(customer, 'Get receipt').click();
+    await confirmPhone(cashier, customer);
+    await customer.waitForURL('**/receipt/*');
+    await visible(customer.getByRole('heading', { name: 'Chorsu Market' }));
+  }
 }
 
 async function merchantAnalytics(context) {
