@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  simulatedSale,
+  claimTokenPattern, simulatedSale,
   type ClaimChannel, type StartedPairing, type IngestionResult, type Paged, type PaymentMethod,
   type ProductRow, type Profile, type ReceiptInput, type TerminalInfo,
 } from '@tapora/shared';
@@ -17,6 +17,7 @@ import {
 } from '@tapora/shared/ui';
 import '@tapora/shared/theme.css';
 import { PairingPanel } from './PairingPanel';
+import { CashierInvitation } from './CashierInvitation';
 
 interface CartLine {
   name: string;
@@ -740,14 +741,21 @@ function CashierPos({ token }: { token: string }) {
   );
 }
 
+const rawInvitation = new URLSearchParams(location.hash.slice(1)).get('invite');
+const invitation = rawInvitation && claimTokenPattern.test(rawInvitation) ? rawInvitation : undefined;
+if (rawInvitation) history.replaceState(null, '', location.pathname);
+
 createRoot(document.getElementById('root')!).render(
   <AuthWorkspace
     section="Cashier"
+    allowEmailRegistration={Boolean(invitation)}
+    registrationPath="/cashier/"
     wide
     hintEmail="cashier@tapora.test"
     title="Kassa POS"
     description="Sotuvlarni qayd eting va mijozlarga QR yoki NFC orqali nofiskal raqamli cheklarni uzating."
   >
-    {(session) => <CashierPos token={session.access_token} />}
+    {(session) => invitation ? <CashierInvitation invitation={invitation} accessToken={session.access_token} />
+      : <CashierPos token={session.access_token} />}
   </AuthWorkspace>,
 );

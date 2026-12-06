@@ -127,7 +127,7 @@ export function GuestHandoff({ id }: { id: string }) {
       </ul>
       <p className="text-right text-lg font-bold">{t.customer.total} {money(receipt.totalTiyin)}</p>
       <div className="flex flex-wrap gap-3">
-        <a className="tapora-btn-secondary" href={`/api/v1${endpoint}/pdf`} download>{t.downloadPdf}</a>
+        <a className="tapora-btn-secondary" href={`/api/v1${endpoint}/pdf?lang=${lang}`} download>{t.downloadPdf}</a>
         <a className="tapora-btn-primary" href={`/handoff/${id}/save`}>{copy.wallet}</a>
       </div>
     </>}
@@ -166,6 +166,7 @@ function SaveSignIn({ children, id }: { children: React.ReactNode; id: string })
 
 export function WalletHandoff({ id }: { id: string }) {
   return <AuthWorkspace section="Receipts" title="Save to Tapora Wallet" description="Sign in to save this receipt."
+    registrationPath={`/handoff/${id}/save`}
     renderSignIn={({ client, config, emailCard }) => config.telegram
       ? <TelegramSignIn client={client} emailCard={emailCard} fragment="" /> : emailCard}
     unauthenticatedRender={({ signInCard }) => <SaveSignIn id={id}>{signInCard}</SaveSignIn>}>

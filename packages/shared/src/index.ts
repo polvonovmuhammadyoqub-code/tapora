@@ -63,6 +63,10 @@ export interface PairingStatus {
   expiresAt: string;
 }
 
+export interface StaffPairingStatus extends PairingStatus {
+  telegramDelivery?: 'NOT_REQUESTED' | 'PENDING' | 'SENDING' | 'SENT' | 'FAILED' | 'UNKNOWN' | 'CANCELLED';
+}
+
 export interface StartedPairing extends PairingStatus {
   code: string;
   nfcUrl: string;
@@ -85,7 +89,47 @@ export const pairingCodePattern = /^[A-F0-9]{12}$/;
 export interface Profile {
   id: string;
   isAdmin: boolean;
+  adminMfa?: boolean;
   memberships: Array<{ merchantId: string; merchantName: string; role: StaffRole }>;
+}
+
+export type ApplicationState = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+export interface BusinessApplicationInput {
+  fullName: string;
+  phone: string;
+  businessName: string;
+  stir: string;
+  branchName: string;
+  details: string;
+}
+export interface BusinessApplication extends BusinessApplicationInput {
+  id: string;
+  userId: string;
+  merchantId: string | null;
+  state: ApplicationState;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+export interface CashierInvitation {
+  id: string;
+  url: string;
+  expiresAt: string;
+}
+export interface PilotStats {
+  merchants: number;
+  branches: number;
+  terminals: number;
+  users: number;
+  receipts: number;
+  pendingApplications: number;
+}
+export interface PilotTerminal {
+  id: string;
+  publicId: string;
+  merchantId: string;
+  storeId: string;
+  name: string;
+  active: boolean;
 }
 
 export interface AuditEntry {

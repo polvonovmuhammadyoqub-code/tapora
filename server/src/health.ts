@@ -1,6 +1,6 @@
 import type { PrismaClient } from './generated/prisma/client.js';
 
-const minimumSchema = '20261206000000';
+const minimumSchema = '20261206010000';
 
 export function readinessError(error: unknown) {
   // Inspect typed driver fields only. Error messages and metadata can contain credentials.
@@ -53,6 +53,16 @@ export async function checkReadiness(db: PrismaClient, telegram = false) {
            AND has_column_privilege(current_user, '"tapora"."HandoffConnection"', 'savedAt', 'UPDATE') AS ready
       `;
       if (!handoffGrants?.ready) return 'handoff_permissions';
+      const [onboardingGrants] = await tx.$queryRaw<Array<{ ready: boolean }>>`
+        SELECT has_table_privilege(current_user, '"tapora"."BusinessApplication"', 'SELECT')
+           AND has_table_privilege(current_user, '"tapora"."BusinessApplication"', 'INSERT')
+           AND has_column_privilege(current_user, '"tapora"."BusinessApplication"', 'state', 'UPDATE')
+           AND has_table_privilege(current_user, '"tapora"."StaffInvitation"', 'SELECT')
+           AND has_table_privilege(current_user, '"tapora"."StaffInvitation"', 'INSERT')
+           AND has_column_privilege(current_user, '"tapora"."StaffInvitation"', 'consumedAt', 'UPDATE')
+           AND has_column_privilege(current_user, '"tapora"."User"', 'suspendedAt', 'UPDATE') AS ready
+      `;
+      if (!onboardingGrants?.ready) return 'onboarding_permissions';
       if (telegram) {
         const [telegramGrants] = await tx.$queryRaw<Array<{ ready: boolean }>>`
           SELECT has_table_privilege(current_user, '"tapora"."TelegramNotice"', 'SELECT')

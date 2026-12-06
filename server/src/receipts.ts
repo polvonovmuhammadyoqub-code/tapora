@@ -49,17 +49,18 @@ export async function authorizedTerminal(tx: Prisma.TransactionClient, actor: Ac
   const terminals = await tx.$queryRaw<Array<{ id: string; merchantId: string; storeId: string; publicId: string }>>`
     SELECT t.id, t."merchantId", t."storeId", t."publicId"
     FROM "tapora"."Terminal" t JOIN "tapora"."Store" s ON (s.id, s."merchantId") = (t."storeId", t."merchantId")
-    WHERE t.id = ${terminalId}::uuid AND t.active AND s.active
+    JOIN "tapora"."Merchant" m ON m.id = t."merchantId"
+    WHERE t.id = ${terminalId}::uuid AND t.active AND s.active AND m."suspendedAt" IS NULL
       AND (${actor.type} = 'USER' OR (t.id = ${actor.id}::uuid AND t."credentialHash" = ${actor.type === 'TERMINAL' ? actor.credentialHash : null}))
-    FOR SHARE OF t, s
+    FOR SHARE OF t, s, m
   `;
   const terminal = terminals[0];
   if (!terminal) notFound();
   if (actor.type === 'USER') {
     const rows = await tx.$queryRaw<Array<{ userId: string }>>`
-      SELECT "userId" FROM "tapora"."StaffMembership"
-      WHERE "merchantId" = ${terminal.merchantId}::uuid AND "userId" = ${actor.id}::uuid
-        AND ("storeId" IS NULL OR "storeId" = ${terminal.storeId}::uuid) FOR SHARE
+      SELECT sm."userId" FROM "tapora"."StaffMembership" sm JOIN "tapora"."User" u ON u.id = sm."userId"
+      WHERE sm."merchantId" = ${terminal.merchantId}::uuid AND sm."userId" = ${actor.id}::uuid
+        AND (sm."storeId" IS NULL OR sm."storeId" = ${terminal.storeId}::uuid) AND u."suspendedAt" IS NULL FOR SHARE OF sm, u
     `;
     if (!rows.length) notFound();
   }
@@ -192,6 +193,7 @@ export function createReceiptService(
       if (!token || token.channel !== channel) notFound();
       const receipt = await lockReceipt(tx, token.receiptId, Prisma.sql`TRUE`);
       if (!receipt) notFound();
+      if (!await tx.merchant.findUnique({ where: { id: receipt.merchantId, suspendedAt: null }, select: { id: true } })) notFound();
       const now = await databaseTime(tx);
       const consumed = await tx.claimToken.updateMany({
         where: { id: token.id, revokedAt: null, consumedAt: null, expiresAt: { gt: now } },
@@ -265,7 +267,7 @@ export function createReceiptService(
     const receipts = await db.receipt.findMany({
       where: {
         merchantId,
-        merchant: { memberships: { some: { userId, role: { in: ['OWNER', 'MANAGER'] } } } },
+        merchant: { suspendedAt: null, memberships: { some: { userId, role: { in: ['OWNER', 'MANAGER'] } } } },
       },
       include: receiptLabels,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

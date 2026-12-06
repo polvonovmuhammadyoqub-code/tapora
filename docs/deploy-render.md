@@ -1,5 +1,7 @@
 # Deploy TAPORA on Render
 
+For the final retail pilot migrations and controlled cutover, use the [retail pilot release runbook](retail-pilot-release.md).
+
 The Blueprint defines one Node web service with manual deployment, a database readiness check, and a graceful shutdown window. It uses the free web plan and declares no managed database or paid service. Use that configuration for synthetic staging. A live pilot needs an approved, continuously available host, an external PostgreSQL database, and a Supabase Auth project in an approved region. Keep one application process until rate limiting and Socket.IO distribution are shared between instances. [Render free-plan behavior](https://render.com/docs/free)
 
 ## Prepare Supabase PostgreSQL 17

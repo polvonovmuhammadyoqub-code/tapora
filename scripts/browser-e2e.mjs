@@ -89,7 +89,9 @@ async function confirmPhone(cashier, customer) {
   const field = label(cashier, 'Phone confirmation code');
   await visible(field);
   await field.fill(code);
+  const started = performance.now();
   await button(cashier, 'Confirm').click();
+  return started;
 }
 
 async function receiptWallet(context, cashier) {
@@ -103,8 +105,7 @@ async function receiptWallet(context, cashier) {
   await customer.goto(await label(cashier, 'Claim link').inputValue());
   await ensureEnglish(customer);
   assert.equal(await customer.getByText('Non bread', { exact: true }).count(), 0);
-  await confirmPhone(cashier, customer);
-  const guestStart = performance.now();
+  const guestStart = await confirmPhone(cashier, customer);
   await visible(customer.getByRole('heading', { name: 'Chorsu Market' }));
   console.log(`Warm browser confirmation to guest display: ${Math.round(performance.now() - guestStart)}ms`);
   assert.equal(new URL(customer.url()).hash, '');

@@ -625,6 +625,7 @@ export function SignInCard({
   section = 'Receipts',
   allowRegistration = section === 'Receipts',
   recoveryPath = '/',
+  registrationPath = '/',
 }: {
   client: SupabaseClient;
   subtitle?: string;
@@ -632,6 +633,7 @@ export function SignInCard({
   section?: string;
   allowRegistration?: boolean;
   recoveryPath?: string;
+  registrationPath?: string;
 }) {
   const { t } = useI18n();
   const emailInputId = useId();
@@ -704,7 +706,7 @@ export function SignInCard({
         const reply = await client.auth.signUp({
           email: trimmedEmail,
           password,
-          options: { emailRedirectTo: window.location.origin },
+          options: { emailRedirectTo: new URL(registrationPath, window.location.origin).href },
         });
         if (reply.error) {
           const msg = reply.error.message.toLowerCase();
@@ -973,6 +975,8 @@ type AuthWorkspaceProps = {
   description: string;
   wide?: boolean;
   hintEmail?: string;
+  allowEmailRegistration?: boolean;
+  registrationPath?: string;
   renderSignIn?: (props: WorkspaceContext & { emailCard: ReactNode }) => ReactNode;
   unauthenticatedRender?: (props: { client: SupabaseClient; signInCard: ReactNode }) => ReactNode;
   children: (session: Session, context: WorkspaceContext) => ReactNode;
@@ -984,6 +988,8 @@ function AuthWorkspaceInner({
   description,
   wide = false,
   hintEmail,
+  allowEmailRegistration,
+  registrationPath,
   renderSignIn,
   unauthenticatedRender,
   children,
@@ -995,7 +1001,8 @@ function AuthWorkspaceInner({
   const emailCard = client ? (
     <SignInCard
       client={client} subtitle={description} hintEmail={hintEmail} section={section}
-      allowRegistration={isCustomer && !config?.telegram}
+      allowRegistration={allowEmailRegistration ?? (isCustomer && !config?.telegram)}
+      registrationPath={registrationPath}
       recoveryPath={isCustomer && config?.telegram ? '/account/recovery' : '/'}
     />
   ) : null;

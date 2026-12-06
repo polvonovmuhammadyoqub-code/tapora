@@ -1,35 +1,36 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { PairingStatus, StartedPairing } from '@tapora/shared';
+import type { StaffPairingStatus, StartedPairing } from '@tapora/shared';
 import { retailCopy, useI18n } from '@tapora/shared/i18n';
 import { CopyButton, Notice, errorText, request } from '@tapora/shared/ui';
 
 export function PairingPanel({ pairing, token, nfc }: { pairing: StartedPairing; token: string; nfc: boolean }) {
   const { lang, t, dateTime } = useI18n();
   const copy = retailCopy[lang];
-  const [status, setStatus] = useState<PairingStatus>(pairing);
+  const [status, setStatus] = useState<StaffPairingStatus>(pairing);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const endpoint = `/staff/pairings/${pairing.id}`;
   const active = ['WAITING', 'CONNECTED', 'CONFIRMED'].includes(status.state);
+  const monitoring = active || status.telegramDelivery === 'PENDING' || status.telegramDelivery === 'SENDING';
 
   useEffect(() => {
-    if (!active || busy) return;
+    if (!monitoring || busy) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const result = await request<PairingStatus>(endpoint, token, { signal: controller.signal });
+        const result = await request<StaffPairingStatus>(endpoint, token, { signal: controller.signal });
         if (!controller.signal.aborted) setStatus(result);
       } catch (failure) {
         if (!controller.signal.aborted) setError(errorText(failure));
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 1700);
+        if (!controller.signal.aborted) timer = setTimeout(() => void poll(), active ? 1700 : 5000);
       }
     }
     timer = setTimeout(() => void poll(), 600);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [active, busy, endpoint, token]);
+  }, [active, busy, endpoint, monitoring, token]);
 
   async function update(action: 'confirm' | 'cancel', event?: FormEvent) {
     event?.preventDefault();
@@ -37,7 +38,7 @@ export function PairingPanel({ pairing, token, nfc }: { pairing: StartedPairing;
     setBusy(true);
     setError('');
     try {
-      setStatus(await request<PairingStatus>(`${endpoint}/${action}`, token, {
+      setStatus(await request<StaffPairingStatus>(`${endpoint}/${action}`, token, {
         method: 'POST', ...(action === 'confirm' && { body: JSON.stringify({ checkCode: code }) }),
       }));
     } catch (failure) {
@@ -49,6 +50,7 @@ export function PairingPanel({ pairing, token, nfc }: { pairing: StartedPairing;
 
   return <div className="space-y-4 border-t border-[var(--border-color)] pt-4">
     <p role="status" className="text-sm font-semibold">{copy.states[status.state]}</p>
+    {status.telegramDelivery && <p className="text-xs">Telegram · {copy.delivery[status.telegramDelivery]}</p>}
     {error && <Notice error>{error}</Notice>}
     {active && <>
       {nfc && <p className="tapora-subtle rounded-xl p-3 text-sm">

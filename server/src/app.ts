@@ -23,6 +23,8 @@ import { z } from 'zod';
 import type { Config } from './config.js';
 import { createReceiptService } from './receipts.js';
 import { createHandoffs, guestAccessMs } from './handoffs.js';
+import { applicantRoutes, cashierInvitationRoutes } from './onboarding.js';
+import { pilotAdminRoutes, requirePilotAdmin } from './pilot-admin.js';
 import { attachment, receiptPdf } from './advanced/documents.js';
 import { type Actor, type Human, ApiError, createAuth, digest, managers, requireRole } from './security.js';
 import { createTelegramAuth } from './telegram/auth.js';
@@ -85,7 +87,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   const receipts = createReceiptService(db, config.APP_ORIGIN, (userId) => {
     io.to(customerRoom(userId)).emit(receiptUpdatedEvent);
   }, telegram ? (tx, userId, receiptId) => queueCustomerNotice(tx, userId, 'RECEIPT', receiptId) : undefined);
-  const handoffs = createHandoffs(db, config.APP_ORIGIN, receipts);
+  const handoffs = createHandoffs(db, config.APP_ORIGIN, receipts, Boolean(telegram));
 
   app.disable('x-powered-by');
   app.set('trust proxy', config.TRUST_PROXY_HOPS);
@@ -183,6 +185,8 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     return value;
   }
 
+  api.use('/onboarding', staff, applicantRoutes(db, claimLimit));
+  api.use('/business/:merchantId/cashier-invitations', staff, cashierInvitationRoutes(db, issueLimit, config.APP_ORIGIN));
   api.use('/business/:merchantId', staff, businessRoutes(db, advancedLimit, exportLimit, Boolean(telegram)));
   const customer = express.Router();
   customer.use(customerReceiptRoutes(db, receipts.ownedDetail, advancedLimit, exportLimit));
@@ -190,12 +194,17 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   customer.use(customerInsightsRoutes(db, advancedLimit));
   customer.use(priceRoutes(db));
   api.use('/customer', human, customer);
-  api.use('/admin/advanced', staff, verificationRoutes(db, advancedLimit));
+  api.use('/admin', staff, async (_req, res, next) => {
+    await requirePilotAdmin(db, res.locals.actor as Human);
+    next();
+  });
+  api.use('/admin/pilot', pilotAdminRoutes(db, advancedLimit));
+  api.use('/admin/advanced', verificationRoutes(db, advancedLimit));
   if (telegram && telegramAuth) {
     api.use('/telegram/auth', telegramAuth.router(limiter(12, 60_000), limiter(30, 60_000), async (authorization) =>
       await auth.authenticate(authorization) as Human));
     api.use('/customer/telegram', human, telegramAccountRoutes(db, advancedLimit, telegram.links));
-    api.use('/admin/telegram', staff, telegramAdminRoutes(db, advancedLimit));
+    api.use('/admin/telegram', telegramAdminRoutes(db, advancedLimit));
   }
 
   api.get('/config', (_req, res) => {
@@ -211,12 +220,14 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
       where: { id: actor.id },
       select: {
         isAdmin: true,
-        memberships: { select: { merchantId: true, merchant: { select: { name: true } }, role: true } },
+        memberships: { where: { merchant: { suspendedAt: null } },
+          select: { merchantId: true, merchant: { select: { name: true } }, role: true } },
       },
     });
     res.json({
       id: actor.id,
       isAdmin: user?.isAdmin ?? false,
+      ...(user?.isAdmin && { adminMfa: Boolean(actor.aal2 && actor.verifiedEmail) }),
       memberships: user?.memberships.map(({ merchant, ...membership }) => ({
         ...membership, merchantName: merchant.name,
       })) ?? [],
@@ -226,12 +237,12 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   api.get('/terminals', authenticate(true, true), async (_req, res) => {
     const actor = res.locals.actor as Actor;
     const staff = actor.type === 'USER' ? await db.staffMembership.findMany({
-      where: { userId: actor.id }, select: { merchantId: true, storeId: true },
+      where: { userId: actor.id, merchant: { suspendedAt: null } }, select: { merchantId: true, storeId: true },
     }) : [];
     const terminals = await db.terminal.findMany({
       where: {
         active: true,
-        store: { active: true },
+        store: { active: true, merchant: { suspendedAt: null } },
         ...(actor.type === 'TERMINAL'
           ? { id: actor.id, credentialHash: actor.credentialHash }
           : { OR: staff.map(({ merchantId, storeId }) => ({ merchantId, ...(storeId && { storeId }) })) }),
@@ -303,8 +314,9 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   });
   api.get('/handoffs/:id/pdf', requireBrowserOrigin, guestExportLimit, async (req, res) => {
     const id = uuid.parse(req.params.id);
+    const { lang } = z.strictObject({ lang: z.enum(['uz', 'ru', 'en']).optional() }).parse(req.query);
     const receipt = await receipts.guestDetail(id, digest(proof(req, id)));
-    attachment(res, await receiptPdf(receipt), 'tapora-receipt.pdf', 'pdf');
+    attachment(res, await receiptPdf(receipt, lang), 'tapora-receipt.pdf', 'pdf');
   });
 
   api.post('/claims', human, claimLimit, async (req, res) => {
@@ -329,10 +341,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     res.json(await receipts.forMerchant(merchantId, id));
   });
 
-  api.get('/admin/audit', staff, async (_req, res) => {
-    const { id } = res.locals.actor as Human;
-    const user = await db.user.findUnique({ where: { id }, select: { isAdmin: true } });
-    if (!user?.isAdmin) throw new ApiError(403, 'FORBIDDEN', 'Administrator access is required.');
+  api.get('/admin/audit', async (_req, res) => {
     const events = await db.auditLog.findMany({
       include: { merchant: { select: { name: true } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

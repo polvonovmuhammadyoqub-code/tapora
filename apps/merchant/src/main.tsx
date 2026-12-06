@@ -10,7 +10,7 @@ import {
   RefundIcon, SearchIcon, SendIcon, SettingsIcon, StoreIcon, TagIcon, UsersIcon,
 } from '@tapora/shared/icons';
 import {
-  AuthWorkspace, EmptyState, NonFiscal, Notice, PageTitle, SkeletonList, StatCard,
+  AuthWorkspace, NonFiscal, Notice, PageTitle, SkeletonList, StatCard,
   downloadAuthenticatedFile, errorText, todayTashkentDate, useResource,
 } from '@tapora/shared/ui';
 import '@tapora/shared/theme.css';
@@ -18,6 +18,8 @@ import {
   ActivitySection, BranchesCashiersSection, CatalogSection, IntegrationsBoundarySection,
   InventorySection, LoyaltyOffersSection, RefundsSection, TelegramSection,
 } from './MerchantSections';
+
+import { BusinessApplicationForm } from './BusinessApplicationForm';
 
 type MerchantTab =
   | 'overview'
@@ -95,7 +97,7 @@ function MerchantConsole({ token }: { token: string }) {
   if (profileError) return <Notice error>{profileError}</Notice>;
   if (!profile) return <SkeletonList rows={4} />;
   if (!merchantId) {
-    return <EmptyState icon={<StoreIcon size={26} />} title={t.workspaces.merchant} description={t.merchant.noAccess} />;
+    return <BusinessApplicationForm token={token} />;
   }
 
   async function downloadServerReport(format: 'pdf' | 'xlsx') {
@@ -369,6 +371,8 @@ function MerchantConsole({ token }: { token: string }) {
 createRoot(document.getElementById('root')!).render(
   <AuthWorkspace
     section="Merchant"
+    allowEmailRegistration
+    registrationPath="/merchant/"
     wide
     hintEmail="owner@tapora.test"
     title="Biznes boshqaruv paneli"

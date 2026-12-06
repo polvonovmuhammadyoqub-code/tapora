@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { after, before, test } from 'node:test';
 import { createClient } from '@supabase/supabase-js';
 import { localApp } from './local-app.js';
+import { testAdmin } from './admin-auth.js';
 import { readConfig } from '../src/config.js';
 import { digest } from '../src/security.js';
 import { dispatchTelegram, reconcileTelegram } from '../src/advanced/telegram.js';
@@ -38,6 +39,11 @@ before(async () => {
   });
   const suffix = randomUUID();
   for (const person of people) {
+    if (person === 'admin') {
+      const admin = await testAdmin(config, db, password);
+      identities.set(person, { id: admin.id, token: admin.mfaToken });
+      continue;
+    }
     let email = `${person}@tapora.test`;
     if (person === 'customer' || person === 'customer2') {
       email = `${person}-${suffix}@tapora.test`;
@@ -138,8 +144,13 @@ test('business permissions, cashier branch assignment and branch deactivation re
   });
   assert.equal(blocked.status, 404);
   await mutation(await call(`${business}/cashiers/${cashier}`, owner, 'DELETE'), 200);
-  await mutation(await call(`${business}/cashiers/${cashier}`, owner, 'PUT', { storeId: null }), 200);
-  assert.equal((await call(`${business}/cashiers/${identity(owner).id}`, owner, 'PUT', { storeId: null })).status, 409);
+  assert.equal((await call(`${business}/cashiers/${cashier}`, owner, 'PUT', { storeId })).status, 404);
+  assert.equal((await call(`${business}/cashiers/${identity(owner).id}`, owner, 'PUT', { storeId })).status, 404);
+  const invitation = await body<{ url: string }>(await call(`${business}/cashier-invitations`, owner, 'POST', {
+    email: 'cashier@tapora.test', storeId,
+  }), 201);
+  const invitationToken = new URLSearchParams(new URL(invitation.url).hash.slice(1)).get('invite');
+  assert.equal((await call('/onboarding/staff-invitations/accept', 'cashier', 'POST', { token: invitationToken })).status, 200);
   await mutation(await call(`${business}/branches/${storeId}`, owner, 'PATCH', { active: false }), 200);
   const auth = await call('/terminals', 'terminal');
   assert.equal(auth.status, 401);

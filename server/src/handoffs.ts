@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import QRCode from 'qrcode';
-import type { CustomerPairing, PairingCompletion, PairingState, PairingStatus, StartedPairing } from '@tapora/shared';
+import type { CustomerPairing, PairingCompletion, PairingState, PairingStatus, StaffPairingStatus, StartedPairing } from '@tapora/shared';
 import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { authorizedTerminal, databaseTime, lockReceipt, type createReceiptService } from './receipts.js';
 import { ApiError, digest, randomClaimToken, type Human } from './security.js';
@@ -34,7 +34,21 @@ function status(session: Session, now: Date, connection?: { approvedAt: Date | n
   return { id: session.id, state, expiresAt: session.expiresAt.toISOString() };
 }
 
-export function createHandoffs(db: PrismaClient, origin: string, receipts: ReturnType<typeof createReceiptService>) {
+export function createHandoffs(
+  db: PrismaClient, origin: string, receipts: ReturnType<typeof createReceiptService>, telegramEnabled = false,
+) {
+  async function activeTerminal(tx: Prisma.TransactionClient, id: string, publicId?: string) {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT t.id FROM "tapora"."Terminal" t
+      JOIN "tapora"."Store" s ON (s.id, s."merchantId") = (t."storeId", t."merchantId")
+      JOIN "tapora"."Merchant" m ON m.id = t."merchantId"
+      WHERE t.id = ${id}::uuid AND (${publicId ?? null}::uuid IS NULL OR t."publicId" = ${publicId ?? null}::uuid)
+        AND t.active AND s.active AND m."suspendedAt" IS NULL
+      FOR SHARE OF t, s, m
+    `;
+    return rows.length > 0;
+  }
+
   async function staffScope(tx: Prisma.TransactionClient, actor: Human, receiptId: string) {
     const target = await tx.receipt.findUnique({ where: { id: receiptId }, select: { terminalId: true } });
     if (!target) missing();
@@ -76,7 +90,7 @@ export function createHandoffs(db: PrismaClient, origin: string, receipts: Retur
     });
   }
 
-  async function staffSession(actor: Human, id: string, action?: { checkCode: string } | 'cancel') {
+  async function staffSession(actor: Human, id: string, action?: { checkCode: string } | 'cancel'): Promise<StaffPairingStatus> {
     return db.$transaction(async (tx) => {
       const prior = await tx.handoffSession.findUnique({ where: { id }, select: { receiptId: true } });
       if (!prior) missing();
@@ -88,7 +102,15 @@ export function createHandoffs(db: PrismaClient, origin: string, receipts: Retur
         select: { id: true, approvedAt: true, checkCode: true },
       });
       const current = status(session, now, connection);
-      if (!action) return current;
+      if (!action) {
+        if (telegramEnabled && current.state === 'COMPLETED') {
+          const delivery = await tx.telegramNotice.findUnique({
+            where: { eventKey: `RECEIPT:${receipt.id}` }, select: { state: true },
+          });
+          return { ...current, telegramDelivery: delivery?.state ?? 'NOT_REQUESTED' };
+        }
+        return current;
+      }
       if (current.state === 'CANCELLED' && action === 'cancel') return current;
       if (current.state === 'CONFIRMED' && typeof action === 'object' && connection?.checkCode === action.checkCode) {
         return current;
@@ -121,14 +143,7 @@ export function createHandoffs(db: PrismaClient, origin: string, receipts: Retur
         select: { id: true, receiptId: true, receipt: { select: { terminalId: true } } },
       });
       if (!target) missing();
-      const terminal = await tx.terminal.findFirst({
-        where: {
-          id: target.receipt.terminalId, active: true, store: { active: true },
-          ...(terminalPublicId && { publicId: terminalPublicId }),
-        },
-        select: { id: true },
-      });
-      if (!terminal) missing();
+      if (!await activeTerminal(tx, target.receipt.terminalId, terminalPublicId)) missing();
       const receipt = await lockReceipt(tx, target.receiptId);
       const session = await tx.handoffSession.findUniqueOrThrow({ where: { id: target.id } });
       const now = await databaseTime(tx);
@@ -151,7 +166,7 @@ export function createHandoffs(db: PrismaClient, origin: string, receipts: Retur
   async function browserConnection(tx: Prisma.TransactionClient, id: string, proof: string) {
     const connection = await tx.handoffConnection.findUnique({
       where: { proofDigest: digest(proof), sessionId: id },
-      include: { session: true },
+      include: { session: { include: { receipt: { select: { terminalId: true } } } } },
     });
     if (!connection) missing();
     return connection;
@@ -168,6 +183,7 @@ export function createHandoffs(db: PrismaClient, origin: string, receipts: Retur
   async function complete(id: string, proof: string, actor?: Human): Promise<PairingCompletion> {
     const result = await db.$transaction(async (tx) => {
       const prior = await browserConnection(tx, id, proof);
+      if (!prior.session.completedAt && !await activeTerminal(tx, prior.session.receipt.terminalId)) unavailable();
       const receipt = await lockReceipt(tx, prior.session.receiptId);
       if (!receipt) missing();
       const connection = await browserConnection(tx, id, proof);

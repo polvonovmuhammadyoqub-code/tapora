@@ -95,7 +95,7 @@ function eligibleAudience(input: Pick<CampaignInput, 'kind' | 'audience' | 'targ
   const preference = preferenceFor[input.kind];
   return {
     telegramId: { not: null }, revokedAt: null,
-    user: { is: { isAdmin: false, memberships: { none: {} }, ...(input.targetId && { id: input.targetId }) } },
+    user: { is: { isAdmin: false, suspendedAt: null, memberships: { none: {} }, ...(input.targetId && { id: input.targetId }) } },
     ...(input.audience && { locale: input.audience }),
     ...(preference && { [preference]: true }),
   };
