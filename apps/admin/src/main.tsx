@@ -13,10 +13,11 @@ import {
   StatCard, errorText, mutate, useResource,
 } from '@tapora/shared/ui';
 import '@tapora/shared/theme.css';
+import { TelegramCampaigns } from './TelegramCampaigns';
 
-type AdminTab = 'overview' | 'audit' | 'comparables' | 'merchants' | 'users' | 'terminals' | 'settings';
+type AdminTab = 'overview' | 'audit' | 'comparables' | 'merchants' | 'users' | 'terminals' | 'settings' | 'telegram';
 
-function AdminConsole({ token }: { token: string }) {
+function AdminConsole({ token, telegramEnabled }: { token: string; telegramEnabled: boolean }) {
   const { t, dateTime, shortDate } = useI18n();
   const [tab, setTab] = useState<AdminTab>('overview');
   const [revision, setRevision] = useState(0);
@@ -180,6 +181,8 @@ function AdminConsole({ token }: { token: string }) {
     { id: 'terminals', label: t.admin.terminals, icon: <TerminalIcon size={16} /> },
     { id: 'settings', label: t.admin.settings, icon: <SettingsIcon size={16} /> },
   ];
+  const telegramAvailable = telegramEnabled && profile?.isAdmin;
+  if (telegramAvailable) navItems.push({ id: 'telegram', label: 'Telegram', icon: <ActivityIcon size={16} /> });
 
   if (error) return <Notice error>{error}</Notice>;
   if (!audit) return <SkeletonList rows={4} />;
@@ -437,6 +440,8 @@ function AdminConsole({ token }: { token: string }) {
             </div>
           )}
 
+          {tab === 'telegram' && telegramAvailable && <TelegramCampaigns token={token} />}
+
           {tab === 'settings' && (
             <div className="tapora-surface rounded-3xl p-6 space-y-2.5 text-sm text-[var(--text-secondary)] animate-fade-up">
               <p><strong>Handoff TTL:</strong> 5 min (PostgreSQL clock enforced)</p>
@@ -459,6 +464,6 @@ createRoot(document.getElementById('root')!).render(
     title="Super Admin"
     description="Platforma audit jurnali, GTIN mahsulot taqqoslash va pilot nazorati."
   >
-    {(session) => <AdminConsole token={session.access_token} />}
+    {(session, { config }) => <AdminConsole token={session.access_token} telegramEnabled={Boolean(config.telegram)} />}
   </AuthWorkspace>,
 );

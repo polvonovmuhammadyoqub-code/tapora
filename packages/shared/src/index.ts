@@ -1,4 +1,5 @@
 import type { ClaimChannel, ReceiptInput } from './validation.js';
+import type { telegramProvider } from './telegram.js';
 
 export type { ClaimChannel, ReceiptInput } from './validation.js';
 export * from './phase2.js';
@@ -73,6 +74,7 @@ export interface AuditEntry {
 export interface PublicConfig {
   supabaseUrl: string;
   supabasePublishableKey: string;
+  telegram?: { provider: typeof telegramProvider; username: string };
 }
 
 export const receiptUpdatedEvent = 'receipts:updated';
@@ -90,3 +92,5 @@ export function simulatedSale(terminalId: string, id: string, now = new Date()):
     ],
   };
 }
+
+export * from './telegram.js';

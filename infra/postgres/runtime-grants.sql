@@ -38,4 +38,11 @@ GRANT DELETE ON tapora."StaffMembership" TO :"runtime_role";
 
 -- PostgreSQL requires UPDATE privilege on a column to take FOR SHARE row locks.
 GRANT UPDATE (name) ON tapora."Terminal" TO :"runtime_role";
+
+-- Customer Telegram and OAuth state stay in the private schema.
+GRANT SELECT, INSERT, UPDATE ON tapora."TelegramCustomer", tapora."TelegramNotice" TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON tapora."TelegramAuthChallenge" TO :"runtime_role";
+GRANT SELECT, INSERT, DELETE ON tapora."TelegramUpdate" TO :"runtime_role";
+GRANT SELECT, INSERT ON tapora."TelegramCampaign" TO :"runtime_role";
+GRANT SELECT ON tapora."CashbackSettlement" TO :"runtime_role";
 COMMIT;
