@@ -24,7 +24,17 @@ jobs:
         run: |
           CA_PATH="$RUNNER_TEMP/prod-ca-2021.crt"
           curl -fsSL https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt -o "$CA_PATH"
-          echo "807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa  $CA_PATH" | sha256sum -c -
+          # Accept only the pinned bytes, allowing Windows CRLF serialization.
+          EXPECTED=807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa
+          RAW=$(sha256sum "$CA_PATH" | cut -d " " -f1)
+          LF=$(tr -d "\\r" < "$CA_PATH" | sha256sum | cut -d " " -f1)
+          CRLF=$(tr -d "\\r" < "$CA_PATH" | sed 's/$/\\r/' | sha256sum | cut -d " " -f1)
+          if [[ "$RAW" != "$EXPECTED" && "$LF" != "$EXPECTED" && "$CRLF" != "$EXPECTED" ]]; then
+            openssl x509 -in "$CA_PATH" -noout -subject -issuer -fingerprint -sha256
+            echo "CA pin mismatch; refusing database connection."
+            exit 1
+          fi
+          openssl x509 -in "$CA_PATH" -noout -checkend 0
           echo "CA_PATH=$CA_PATH" >> "$GITHUB_ENV"
       - name: Check migration status
         env:
