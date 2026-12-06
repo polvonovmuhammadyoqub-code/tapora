@@ -11,7 +11,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 
 export PGHOST=aws-1-eu-central-1.pooler.supabase.com PGPORT=5432 PGDATABASE=postgres
 export PGUSER=tapora_migration.jqbrttxqchesgomfhtwp PGCONNECT_TIMEOUT=15
-export PGSSLMODE=verify-full PGSSLROOTCERT="$CA_PATH"
+export PGSSLMODE=verify-full PGSSLROOTCERT="$CA_PATH" PGGSSENCMODE=disable PGSSLMINPROTOCOLVERSION=TLSv1.2
 export PGPASSWORD="$TAPORA_MIGRATION_PASSWORD"
 
 export MIGRATION_DATABASE_URL
@@ -72,16 +72,29 @@ check_history() {
   [[ "$expected" == "$observed" ]]
 }
 
-connection_check=$(pg -c 'SELECT current_user, current_setting('"'"'server_version_num'"'"')::int / 10000, (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid())') || { echo 'Database preflight query failed.' >&2; exit 1; }
-if [[ "$connection_check" != 'tapora_migration|17|t' ]]; then
-  echo 'Database identity, version or backend TLS check did not match expected values.' >&2
-  IFS='|' read -r role version tls <<< "$connection_check"
-  [[ "$role" == tapora_migration ]] && echo 'Role check passed.' || echo 'Role check failed.'
-  [[ "$version" == 17 ]] && echo 'Version check passed.' || echo 'Version check failed.'
-  [[ "$tls" == t ]] && echo 'Backend TLS check passed.' || echo 'Backend TLS check failed.'
+connection_check=$(pg -f "$control/verify-production-connection.sql") || {
+  echo 'Database preflight query failed.' >&2
+  exit 1
+}
+IFS='|' read -r role major upstream_tls <<< "$connection_check"
+if [[ "$role" != tapora_migration || "$major" != 17 ]]; then
+  echo 'Database role or PostgreSQL major version did not match the production configuration.' >&2
   exit 1
 fi
-echo 'Connected with psql as tapora_migration using hostname-verified TLS.'
+echo 'Migration role and PostgreSQL 17 verified. libpq required TLS with certificate and hostname verification.'
+case "$upstream_tls" in
+  TLSv1.2|TLSv1.3)
+    echo "PostgreSQL confirmed $upstream_tls on the Supavisor-to-database connection."
+    ;;
+  unencrypted)
+    echo 'PostgreSQL reported an unencrypted Supavisor backend. Check SSL enforcement for the Supabase project before retrying.' >&2
+    exit 1
+    ;;
+  *)
+    echo 'PostgreSQL could not confirm the required backend TLS protocol. Migration operations are blocked.' >&2
+    exit 1
+    ;;
+esac
 if check_history 3; then
   echo 'Exactly migration 20261204000000_telegram_auth_notifications is pending in the live ledger.'
   rc=0
