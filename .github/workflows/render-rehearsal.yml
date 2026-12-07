@@ -1,0 +1,38 @@
+name: Tapora Render Rehearsal
+on:
+  pull_request:
+    paths: ['infra/rehearsal/**', 'render.rehearsal.yaml', '.github/workflows/render-rehearsal.yml']
+  push:
+    branches: [feat/render-synthetic-rehearsal]
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .nvmrc
+      - run: docker build -f infra/rehearsal/Dockerfile -t tapora-rehearsal .
+      - name: Verify cold startup under free-tier memory and CPU limits
+        run: |
+          set -euo pipefail
+          docker run --name tapora-rehearsal -d --memory=512m --memory-swap=512m --cpus=0.1 \
+            -p 127.0.0.1:10000:10000 -e REHEARSAL_ORIGIN=https://rehearsal.tapora.test \
+            -e REHEARSAL_ACCESS_PASSWORD=synthetic-ci-gate-example-123 \
+            -e REHEARSAL_ACCOUNT_PASSWORD=synthetic-ci-account-example-456 tapora-rehearsal
+          for i in {1..90}; do
+            if curl -fsS --max-time 3 http://127.0.0.1:10000/healthz; then exit 0; fi
+            [[ $(docker inspect --format '{{.State.Running}}' tapora-rehearsal) == true ]]
+            sleep 2
+          done
+          exit 1
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node infra/rehearsal/smoke.mjs
+      - if: always()
+        run: docker logs tapora-rehearsal || true
+      - if: always()
+        run: docker rm -f tapora-rehearsal || true

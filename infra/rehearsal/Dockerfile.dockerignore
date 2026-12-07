@@ -1,0 +1,11 @@
+.git
+.github
+**/node_modules
+**/dist
+**/.env*
+**/*.log
+**/*.pem
+**/*.key
+**/*.dump*
+**/*.age
+server/src/generated

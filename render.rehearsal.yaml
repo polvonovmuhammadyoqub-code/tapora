@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: tapora-synthetic-rehearsal
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./infra/rehearsal/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: off
+    healthCheckPath: /healthz
+    envVars:
+      - key: REHEARSAL_ACCESS_PASSWORD
+        sync: false
+      - key: REHEARSAL_ACCOUNT_PASSWORD
+        sync: false
