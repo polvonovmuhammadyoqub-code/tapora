@@ -365,8 +365,8 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
       });
     }
     const paths = isCustomer ? [
-      '/', '/claim', '/pair', '/receipt/:receiptId', '/tap/:terminalPublicId', '/handoff', '/handoff/:id', '/handoff/:id/save',
-      ...(telegram ? ['/telegram/authorize', '/telegram/callback', '/telegram/receipt', '/account/recovery'] : []),
+      '/', '/claim', '/pair', '/receipt/:receiptId', '/tap/:terminalPublicId', '/handoff', '/handoff/:id', '/handoff/:id/save', '/account/recovery',
+      ...(telegram ? ['/telegram/authorize', '/telegram/callback', '/telegram/receipt'] : []),
     ] : [`${base}/`];
     app.get(paths, (_req, res, next) => {
       res.set('Cache-Control', 'no-store').sendFile(resolve(dist, 'index.html'), (error) => {

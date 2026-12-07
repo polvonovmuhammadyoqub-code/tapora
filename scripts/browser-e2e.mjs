@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, devices, webkit } from 'playwright';
+import { createDatabase } from '../server/dist/db.js';
+import { testAdmin, testIdentity } from '../server/test/admin-auth.ts';
 
 const port = Number(process.env.TAPORA_E2E_PORT ?? 3200);
 assert.ok(Number.isInteger(port) && port >= 1024 && port <= 65535);
@@ -35,6 +37,144 @@ async function signIn(page, user) {
   await form.getByLabel('Password', { exact: true }).fill(password);
   await form.getByRole('button', { name: 'Sign in', exact: true }).click();
   await visible(button(page, 'Sign out'));
+}
+
+async function recoveryEmail(email, seen) {
+  const mailOrigin = `http://127.0.0.1:${Number(process.env.TAPORA_MAIL_PORT ?? 54324)}`;
+  const search = new URL('/api/v1/search', mailOrigin);
+  search.searchParams.set('query', `to:${email}`);
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const response = await fetch(search, { signal: AbortSignal.timeout(2_000) });
+    assert.ok(response.ok, 'The local Mailpit search failed.');
+    const { messages } = await response.json();
+    const latest = messages.find(({ ID }) => !seen.has(ID));
+    if (latest) {
+      seen.add(latest.ID);
+      const message = await fetch(new URL('/api/v1/message/' + encodeURIComponent(latest.ID), mailOrigin),
+        { signal: AbortSignal.timeout(2_000) });
+      assert.ok(message.ok, 'The local reset email could not be read.');
+      const { HTML } = await message.json();
+      const href = HTML.match(/href="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&');
+      assert.ok(href, 'The local reset email did not contain a recovery link.');
+      const verify = new URL(href);
+      assert.equal(verify.origin, new URL(process.env.SUPABASE_URL).origin);
+      assert.equal(verify.searchParams.get('type'), 'recovery');
+      assert.equal(verify.searchParams.get('redirect_to'), origin + '/account/recovery');
+      return verify.href;
+    }
+    await delay(100);
+  }
+  assert.fail('No reset email was received by local Mailpit.');
+}
+
+async function openRecoveryWorkspaceLogin(page, workspace) {
+  if (workspace === '/') await button(page, 'Wallet').click();
+}
+
+async function requestRecovery(page, workspace, email, seen) {
+  await page.goto(origin + workspace);
+  await ensureEnglish(page);
+  await openRecoveryWorkspaceLogin(page, workspace);
+  const form = page.locator('form').filter({ has: label(page, 'Email address') });
+  await visible(form);
+  await page.getByRole('button', { name: 'Reset', exact: true }).first().click();
+  await form.getByLabel('Email address', { exact: true }).fill(email);
+  await form.getByRole('button', { name: 'Send reset link', exact: true }).click();
+  await visible(page.getByText('Open the link in the browser where you requested it.', { exact: false }));
+  return recoveryEmail(email, seen);
+}
+
+async function recoveryFlows(browser, device) {
+  const authConfig = { SUPABASE_URL: process.env.SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY };
+  const fixture = new URL(process.env.TAPORA_RECOVERY_FIXTURE_DATABASE_URL ?? process.env.DATABASE_URL);
+  const runtime = new URL(process.env.DATABASE_URL);
+  assert.ok(loopback.includes(fixture.hostname) && fixture.port === runtime.port && fixture.pathname === runtime.pathname);
+  const db = createDatabase(fixture.href);
+  const invalid = 'This link is invalid or expired.';
+  const expiryContext = await browser.newContext(device);
+  try {
+    const expiredIdentity = await testIdentity(authConfig, password);
+    const requester = await expiryContext.newPage();
+    const expiredLink = await requestRecovery(requester, '/', expiredIdentity.email, new Set());
+    assert.match(expiredIdentity.id, /^[a-f0-9-]{36}$/);
+    const aged = spawnSync('docker', ['compose', 'exec', '-T', 'postgres', 'psql', '-X', '-U', 'tapora', '-d', 'tapora',
+      '-v', 'ON_ERROR_STOP=1', '-c', `UPDATE auth.users SET recovery_sent_at = now() - interval '2 days' WHERE id = '${expiredIdentity.id}'::uuid`],
+    { encoding: 'utf8', timeout: 10_000 });
+    assert.equal(aged.status, 0, 'Could not age the disposable local recovery link.');
+    assert.match(aged.stdout, /UPDATE 1/);
+    await requester.goto(expiredLink);
+    await visible(requester.getByText(invalid, { exact: false }));
+    assert.equal(new URL(requester.url()).pathname, '/account/recovery');
+    assert.equal(new URL(requester.url()).search, '');
+    assert.equal(await label(requester, 'New password').count(), 0);
+    await requester.goto(origin + '/account/recovery?code=invalid');
+    await visible(requester.getByText(invalid, { exact: false }));
+  } finally {
+    await expiryContext.close();
+  }
+
+  try {
+    for (const workspace of ['/', '/merchant/', '/cashier/', '/admin/']) {
+      const context = await browser.newContext(device);
+      try {
+        const admin = workspace === '/admin/';
+        const identity = admin ? await testAdmin(authConfig, db, password) : await testIdentity(authConfig, password);
+        const requester = await context.newPage();
+        const link = await requestRecovery(requester, workspace, identity.email, new Set());
+        const reset = await context.newPage();
+        await reset.goto(link);
+        await ensureEnglish(reset);
+        if (admin) {
+          const factor = label(reset, 'Authenticator code');
+          await visible(factor);
+          assert.equal(await label(reset, 'New password').count(), 0);
+          await factor.fill(identity.authenticatorCode());
+          await button(reset, 'Verify code').click();
+        }
+        const newPassword = `E2e-${crypto.randomUUID()}!aZ9`;
+        await visible(label(reset, 'New password'));
+        assert.equal(new URL(reset.url()).pathname, '/account/recovery');
+        assert.equal(new URL(reset.url()).search + new URL(reset.url()).hash, '');
+        await label(reset, 'New password').fill(newPassword);
+        await label(reset, 'Confirm new password').fill(newPassword + 'x');
+        await button(reset, 'Save').click();
+        await visible(reset.getByText('The passwords do not match.', { exact: true }));
+        await label(reset, 'Confirm new password').fill(newPassword);
+        await button(reset, 'Save').click();
+        await reset.waitForURL(origin + workspace);
+        assert.equal(await reset.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith('tapora-password-recovery'))), false);
+        assert.ok((await identity.client.auth.signInWithPassword({ email: identity.email, password })).error,
+          'The old password remained usable after recovery.');
+        await openRecoveryWorkspaceLogin(reset, workspace);
+        const form = reset.locator('form').filter({ has: label(reset, 'Email address') });
+        await form.getByLabel('Email address', { exact: true }).fill(identity.email);
+        await form.getByLabel('Password', { exact: true }).fill(newPassword);
+        await form.getByRole('button', { name: 'Sign in', exact: true }).click();
+        await visible(button(reset, 'Sign out'));
+        if (admin) {
+          const adminStatus = () => reset.evaluate(async () => {
+            const { access_token } = JSON.parse(localStorage.getItem('tapora-admin'));
+            return (await fetch('/api/v1/admin/pilot/stats', { headers: { Authorization: 'Bearer ' + access_token } })).status;
+          });
+          await visible(label(reset, 'Authenticator code'));
+          assert.equal(await adminStatus(), 403);
+          await label(reset, 'Authenticator code').fill(identity.authenticatorCode());
+          await button(reset, 'Verify').click();
+          await visible(reset.getByRole('heading', { name: 'Business applications' }));
+          assert.equal(await adminStatus(), 200);
+        }
+        await requester.goto(link);
+        await visible(requester.getByText(invalid, { exact: false }));
+        assert.equal(await label(requester, 'New password').count(), 0);
+        console.log(`PASS ${browser.browserType().name()} password recovery for ${workspace}${admin ? ' with TOTP and post-login MFA enforcement' : ''}`);
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    await db.$disconnect();
+  }
 }
 
 async function checkHomeScreenIcons(context) {
@@ -249,6 +389,7 @@ try {
     console.log('PASS merchant receipt and analytics from browser session');
     await syncOffline(context);
     console.log('PASS offline queue with lost acknowledgement and identical replay');
+    await recoveryFlows(browser, profile);
     assert.deepEqual(pageErrors, []);
   } finally {
     await browser.close();

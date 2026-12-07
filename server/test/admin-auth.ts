@@ -52,5 +52,5 @@ export async function testAdmin(config: Config, db: PrismaClient, password: stri
   assert.ok(verified.data && !verified.error, 'Synthetic TOTP verification failed.');
   const assurance = await identity.client.auth.mfa.getAuthenticatorAssuranceLevel(verified.data.access_token);
   assert.equal(assurance.data?.currentLevel, 'aal2');
-  return { ...identity, mfaToken: verified.data.access_token };
+  return { ...identity, mfaToken: verified.data.access_token, authenticatorCode: () => totp(secret) };
 }

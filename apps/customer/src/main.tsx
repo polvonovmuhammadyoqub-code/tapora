@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import type { ClaimChannel } from '@tapora/shared';
-import { AppProviders, AuthWorkspace } from '@tapora/shared/ui';
+import { AppProviders, AuthWorkspace, PasswordRecoveryPage } from '@tapora/shared/ui';
 import '@tapora/shared/theme.css';
 import { ClaimView, CustomerDashboard, ReceiptDetailView } from './CustomerApp';
 import { LandingPage } from './LandingPage';
@@ -16,13 +16,15 @@ const handoff = /^\/handoff\/([a-f0-9-]{36})(\/save)?$/i.exec(path);
 const detailId = /^\/receipt\/([a-f0-9-]+)$/i.exec(path)?.[1];
 const telegramReceipt = path === '/telegram/receipt';
 const recovery = path === '/account/recovery';
-const callback = path === '/telegram/callback' || recovery;
+const callback = path === '/telegram/callback';
 const fragment = new URLSearchParams(location.hash.slice(1));
 const suppliedToken = channel || telegramReceipt ? fragment.get('t') ?? '' : '';
 const qrCode = path === '/handoff' ? fragment.get('code') ?? undefined : undefined;
 if (qrCode || suppliedToken) history.replaceState(null, '', path);
-const code = callback ? new URLSearchParams(location.search).get('code') : null;
-if (callback) history.replaceState(null, '', path);
+const params = new URLSearchParams(location.search);
+const code = (callback || recovery) && !params.has('error') && !params.has('error_code')
+  ? params.get('code') : null;
+if (callback || recovery) history.replaceState(null, '', path);
 
 const isLandingEligible = !channel && !detailId && !telegramReceipt;
 
@@ -31,7 +33,8 @@ createRoot(document.getElementById('root')!).render(
   handoff ? <AppProviders><GuestHandoff id={handoff[1]!} /></AppProviders> :
   path === '/handoff' || tapId ? <AppProviders><ConnectHandoff terminalPublicId={tapId} qrCode={qrCode} /></AppProviders> :
   path === '/telegram/authorize' ? <AppProviders><TelegramAuthorizePage /></AppProviders> :
-  callback ? <AppProviders><TelegramCallbackPage code={code} recovery={recovery} /></AppProviders> :
+  recovery ? <PasswordRecoveryPage code={code} /> :
+  callback ? <AppProviders><TelegramCallbackPage code={code} /></AppProviders> :
   <AuthWorkspace
     section="Receipts"
     wide
