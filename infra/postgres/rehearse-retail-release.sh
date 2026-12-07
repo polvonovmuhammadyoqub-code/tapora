@@ -37,6 +37,7 @@ CREATE ROLE tapora_runtime LOGIN;
 CREATE ROLE anon;
 CREATE ROLE authenticated;
 CREATE ROLE service_role;
+GRANT CREATE ON DATABASE retail TO tapora_migration;
 CREATE SCHEMA tapora AUTHORIZATION tapora_migration;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
@@ -51,11 +52,29 @@ export DATABASE_URL="postgresql://tapora_migration:synthetic_migration@127.0.0.1
 unset MIGRATION_DATABASE_URL
 for migration in server/prisma/migrations/20261206*; do mv "$migration" "$scratch/"; done
 npm run db:migrate
-pg retail -c 'GRANT USAGE ON SCHEMA tapora TO tapora_runtime' \
-  -c 'GRANT SELECT ON tapora."PilotReadiness", tapora."Receipt", tapora."CashbackSettlement" TO tapora_runtime' \
-  -c 'INSERT INTO tapora."User" (id) SELECT id FROM auth.users'
+pg retail <<'SQL'
+REVOKE CREATE ON DATABASE retail FROM tapora_migration;
+GRANT USAGE ON SCHEMA tapora TO tapora_runtime;
+GRANT SELECT ON tapora."PilotReadiness", tapora."Receipt", tapora."CashbackSettlement" TO tapora_runtime;
+INSERT INTO tapora."User" (id) SELECT id FROM auth.users;
+INSERT INTO tapora."Merchant" (id, name)
+  VALUES ('10000000-0000-4000-8000-000000000002', 'Synthetic shop');
+INSERT INTO tapora."Store" (id, "merchantId", name)
+  VALUES ('10000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000002', 'Branch');
+INSERT INTO tapora."Terminal" (id, "merchantId", "storeId", name)
+  VALUES ('10000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000002',
+          '10000000-0000-4000-8000-000000000003', 'Lane');
+INSERT INTO tapora."Receipt" (id, "merchantId", "terminalId", "externalSaleId", "idempotencyKey", "requestHash",
+                              "totalTiyin", "occurredAt", "claimedById", "claimedAt")
+  VALUES ('10000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000002',
+          '10000000-0000-4000-8000-000000000004', 'test-sale', 'test-key', repeat('a', 64), 500, now(),
+          '10000000-0000-4000-8000-000000000001', now());
+INSERT INTO tapora."ReceiptItem" ("receiptId", "merchantId", position, name, quantity, "unitPriceTiyin", "lineTotalTiyin")
+  VALUES ('10000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000002', 0, 'Test', 1, 500, 500);
+SQL
 { echo 'SET ROLE tapora_migration;'; cat "$control/verify-production-baseline.sql"; } | pg retail
 
+npm exec --no -- prisma migrate diff --from-config-datasource --to-schema ../baseline/server/prisma/schema.prisma --exit-code
 pg retail < "$control/verify-retail-backup.sql" > "$scratch/source.txt"
 docker exec "$root" pg_dump -U postgres -d retail -Fc --schema=tapora --schema=auth > "$scratch/fixture.dump"
 pg retail -c 'CREATE DATABASE retail_restore'
@@ -63,6 +82,8 @@ docker exec -i "$root" pg_restore -U postgres -d retail_restore -w --no-owner --
   --exit-on-error --single-transaction < "$scratch/fixture.dump"
 pg retail_restore < "$control/verify-retail-backup.sql" > "$scratch/restore.txt"
 cmp "$scratch/source.txt" "$scratch/restore.txt"
+grep -Fxq 'owned_receipts|1' "$scratch/restore.txt"
+grep -Fxq 'owned_receipts_without_auth_user|0' "$scratch/restore.txt"
 echo 'Synthetic pre-retail backup restored with identical Auth and application manifest.'
 
 mv "$scratch"/20261206* server/prisma/migrations/

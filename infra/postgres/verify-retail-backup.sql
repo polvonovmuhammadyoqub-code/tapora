@@ -21,3 +21,11 @@ UNION ALL SELECT 'owned_receipts_without_auth_user', count(*) FROM tapora."Recei
 UNION ALL SELECT 'receipts_with_wrong_line_total', count(*) FROM tapora."Receipt" r
   WHERE r."totalTiyin" <> (SELECT coalesce(sum(i."lineTotalTiyin"), 0) FROM tapora."ReceiptItem" i WHERE i."receiptId" = r.id)
 ORDER BY 1;
+
+SELECT 'foreign_key|' || n.nspname || '.' || c.relname || '.' || k.conname,
+       k.convalidated::text || '|' || pg_catalog.pg_get_constraintdef(k.oid)
+  FROM pg_catalog.pg_constraint k
+  JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+ WHERE k.contype = 'f' AND n.nspname IN ('tapora', 'auth')
+ ORDER BY 1;
