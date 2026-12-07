@@ -8,6 +8,10 @@ on:
         options: [status, apply]
         default: status
 
+env:
+  RELEASE_SHA: 202bb4fcccc6c6a8e5636aad7f140ecda5349a0c
+  BASELINE_SHA: 0c401c94b911da7a331cfff0efcc0a0530900f7d
+
 permissions:
   contents: read
 concurrency:
@@ -27,7 +31,8 @@ jobs:
           set -euo pipefail
           BASE=https://api.github.com/repos/polvonovmuhammadyoqub-code/tapora/environments/production
           ENVIRONMENT=$(curl -fsS --max-time 20 "$BASE")
-          if ! jq -e '.deployment_branch_policy | .custom_branch_policies == true and .protected_branches == false'             <<< "$ENVIRONMENT" >/dev/null; then
+          if ! jq -e '.deployment_branch_policy | .custom_branch_policies == true and .protected_branches == false' \
+            <<< "$ENVIRONMENT" >/dev/null; then
             echo 'Production must use selected deployment branches and tags.'
             exit 1
           fi
@@ -39,7 +44,8 @@ jobs:
             exit 1
           fi
           if [[ "$OPERATION" == apply ]]; then
-            if ! jq -e 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length > 0))'               <<< "$ENVIRONMENT" >/dev/null; then
+            if ! jq -e 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length > 0))' \
+              <<< "$ENVIRONMENT" >/dev/null; then
               echo 'Configure a required production reviewer before requesting apply.'
               exit 1
             fi
@@ -49,7 +55,7 @@ jobs:
     needs: policy
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -59,9 +65,15 @@ jobs:
             infra/postgres
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: 7ac9fe2b8843c923b39d9968fbaf9578267882e3
+          ref: ${{ env.RELEASE_SHA }}
           path: release
           persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.BASELINE_SHA }}
+          path: baseline
+          persist-credentials: false
+          sparse-checkout: server/prisma
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: release/.nvmrc
@@ -69,9 +81,16 @@ jobs:
         working-directory: release
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 7ac9fe2b8843c923b39d9968fbaf9578267882e3
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git -C ../baseline rev-parse HEAD)" = "$BASELINE_SHA"
+          sha256sum --check ../control/infra/postgres/retail-migrations.sha256
           command -v psql >/dev/null
           npm ci
+      - name: Require fresh verified backup for this release
+        if: inputs.operation == 'apply'
+        env:
+          BACKUP_ATTESTATION: ${{ vars.TAPORA_RETAIL_VERIFIED_BACKUP }}
+        run: node control/infra/postgres/check-retail-backup.mjs
       - name: Verify CA and pooler TLS
         run: bash control/infra/postgres/verify-production-tls.sh
       - name: Verify or migrate the production database

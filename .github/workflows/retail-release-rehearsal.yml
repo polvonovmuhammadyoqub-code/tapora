@@ -1,0 +1,31 @@
+name: Tapora Retail Migration Rehearsal
+on:
+  pull_request:
+    paths:
+      - .github/workflows/prod-migration.yml
+      - .github/workflows/retail-release-rehearsal.yml
+      - infra/postgres/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: 202bb4fcccc6c6a8e5636aad7f140ecda5349a0c
+          path: release
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: release/.nvmrc
+      - name: Rehearse on disposable PostgreSQL 17.12
+        working-directory: release
+        run: bash ../infra/postgres/rehearse-retail-release.sh

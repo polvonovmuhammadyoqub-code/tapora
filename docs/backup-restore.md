@@ -56,3 +56,60 @@ psql 'service=tapora_restore' -c \
 
 3. Compare source-at-backup and restored receipt, line, refund, ledger and audit counts. Check that receipt totals equal summed lines and total refunds never exceed a receipt. Verify the restored runtime login can read readiness, ingest one synthetic sale, claim it, and query the report. Confirm the receipt claim stays private. Measure time to recover and capture pass or fail evidence.
 4. For production recovery, freeze incoming writes, preserve the failed database for review, and reconcile any sales recorded after the recovery point with the fiscal POS using the original external sale IDs and idempotency keys. Coordinate Auth recovery with account operations. Invalidate open handoffs from before the restore and issue new ones for verified transactions after reopening. Promote only after the restore checks and operator sign-off.
+
+## Fresh recovery point before the retail release
+
+Use an approved private operator host, PostgreSQL 17 clients, and an isolated PostgreSQL 17 restore target with the Supabase Auth dependencies. Keep the production project, any backup and the restore target distinct. GitHub’s production migration role can check and migrate `tapora`. An authorized backup identity must be able to read both `tapora` and `auth`, including protected Auth rows. Keep its credentials in the approved libpq service profiles or secret store. Store the backup only in approved encrypted storage, with the decryption key kept separately.
+
+1. Use the existing approved source credentials and name the libpq profile `tapora_backup`. Confirm the Tapora project endpoint, dedicated role, expected four migration records and hostname-verified TLS before opening the snapshot. Check the restore profile separately against an empty isolated database. Provision only the extensions and roles required by the archive on the isolated instance. If a scoped logical restore cannot recover the needed Auth dependencies, use a supported Supabase backup and verify the restored result before continuing. [Supabase recovery guidance](https://supabase.com/docs/guides/self-hosting/restore-from-platform)
+2. From the workflow checkout, open `psql 'service=tapora_backup' -Xw -v ON_ERROR_STOP=1`. Start the snapshot below. Save the UTC timestamp as the backup time. Keep the transaction open until the dump finishes so the counts and dump use the same snapshot. Run the rehearsal in a quiet window and close the transaction promptly.
+
+   ```sql
+   BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+   SELECT pg_export_snapshot(), to_char(transaction_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');
+   \pset format unaligned
+   \pset tuples_only on
+   \o /secure/tapora-backups/retail-source.manifest
+   \i infra/postgres/verify-retail-backup.sql
+   \o
+   ```
+
+3. In a second operator shell with the same source profile, set `snapshot` to the exported snapshot ID and `backup_utc` to the UTC time above. Supply the approved public age recipient in `AGE_RECIPIENT`. Use a new filename and fail if either side of the pipeline fails. The archive contains account, session and MFA data. Keep it out of GitHub Actions artifacts, chat and public storage.
+
+   ```bash
+   set -euo pipefail
+   umask 077
+   archive="/secure/tapora-backups/retail-${backup_utc:?}.dump.age"
+   test ! -e "$archive" && test ! -e "$archive.partial"
+   timeout 15m pg_dump --dbname='service=tapora_backup' --no-password --snapshot="${snapshot:?}" \
+     --schema=tapora --schema=auth --format=custom |
+     age --encrypt -r "${AGE_RECIPIENT:?}" -o "$archive.partial"
+   mv -- "$archive.partial" "$archive"
+   sha256sum "$archive" > "$archive.sha256"
+   ```
+
+   Return to the snapshot session and enter `COMMIT;` after the dump succeeds. Enter `ROLLBACK;` and securely remove the incomplete encrypted file if the export fails.
+
+4. Retrieve the encrypted copy from its approved storage and verify the digest. With the private age key from the separate secret store, decrypt into a mode-0700 scratch directory on approved encrypted storage. Verify archive entries for `tapora._prisma_migrations`, receipts and items, `auth.users`, `auth.identities`, `auth.sessions`, and `auth.mfa_factors`. Restore into the fresh isolated target using the existing `tapora_restore` profile. Keep application mail, Telegram, callbacks and other outbound integrations disabled there.
+
+   ```bash
+   set -euo pipefail
+   umask 077
+   sha256sum --check "$archive.sha256"
+   scratch=$(mktemp -d /secure/tapora-backups/restore.XXXXXXXX)
+   trap 'rm -rf -- "$scratch"' EXIT
+   age --decrypt -i "${AGE_IDENTITY_FILE:?}" -o "$scratch/retail.dump" "$archive"
+   pg_restore --list "$scratch/retail.dump" > "$scratch/toc"
+   for table in 'tapora _prisma_migrations' 'tapora Receipt' 'tapora ReceiptItem' \
+     'auth users' 'auth identities' 'auth sessions' 'auth mfa_factors'; do
+     grep -Fq "TABLE DATA $table " "$scratch/toc"
+   done
+   timeout 15m pg_restore --dbname='service=tapora_restore' -w --exit-on-error --single-transaction \
+     --no-owner --no-privileges "$scratch/retail.dump" > "$scratch/restore.log" 2>&1
+   psql 'service=tapora_restore' -XwqAt -v ON_ERROR_STOP=1 -f infra/postgres/verify-retail-backup.sql \
+     > "$scratch/restored.manifest"
+   cmp /secure/tapora-backups/retail-source.manifest "$scratch/restored.manifest"
+   ```
+
+5. Require a matching manifest, the four expected checksums, all restored and validated foreign keys, and zero unexplained identity or receipt-integrity discrepancies. Verify that the matching isolated Auth server can resolve existing user UUIDs and authenticate an approved disposable identity. A database-only restore does not restore Supabase provider settings, signing keys, mail settings or secrets. Record their recovery location separately without copying values into the manifest. Record the restore outcome, trusted archive location, timestamp, encrypted archive SHA-256 and reviewer in the private release record. Compare or report aggregates only. Remove temporary plaintext and destroy the isolated production-data rehearsal after verification.
+6. Only after those checks pass, enter a GitHub **production** environment variable named `TAPORA_RETAIL_VERIFIED_BACKUP`. Its value is `<pinned-release-sha>|<UTC-backup-time>|<encrypted-archive-sha256>` with UTC time formatted `YYYY-MM-DDTHH:MM:SSZ`. The protected apply job evaluates the attestation after GitHub approval and accepts a backup taken within the previous 24 hours. The reviewer checks the actual private restore evidence before approving. The variable records that verification and does not contain credentials or the backup itself.

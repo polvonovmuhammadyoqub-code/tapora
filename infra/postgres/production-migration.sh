@@ -30,9 +30,11 @@ printf '::add-mask::%s\n' "$MIGRATION_DATABASE_URL"
 unset TAPORA_MIGRATION_PASSWORD
 
 pg() {
-  if ! timeout 60s psql -XwqAt -v ON_ERROR_STOP=1 "$@" 2>"$scratch/psql.err"; then
+  local -a options=()
+  if [[ "$operation" == status ]]; then options=(-c 'SET default_transaction_read_only = on'); fi
+  if ! timeout 60s psql -XwqAt -v ON_ERROR_STOP=1 "${options[@]}" "$@" 2>"$scratch/psql.err"; then
     # SQL and connection diagnostics may contain identifiers or credentials.
-    echo 'PostgreSQL command failed or timed out. Raw diagnostics suppressed.' >&2
+    echo 'PostgreSQL query or privilege verification failed or timed out. Raw diagnostics suppressed.' >&2
     return 1
   fi
 }
@@ -46,30 +48,22 @@ prisma() {
   return "$rc"
 }
 
-history() {
-  local expected=$1 file name checksum
-  local -a migrations=(server/prisma/migrations/*/migration.sql)
-  [[ "${#migrations[@]}" == 4 ]]
-  for (( index=0; index<expected; index++ )); do
-    file=${migrations[index]}
-    name=$(basename "$(dirname "$file")")
-    checksum=$(sha256sum "$file" | cut -d ' ' -f 1)
-    printf '%s|%s\n' "$name" "$checksum"
-  done
-}
+manifest="$control/retail-migrations.sha256"
+pending=(20261206000000_retail_handoffs 20261206010000_retail_onboarding)
+shopt -s nullglob
+migration_files=(server/prisma/migrations/*/migration.sql)
+if [[ "${#migration_files[@]}" != 6 ]] || ! sha256sum --check --status "$manifest"; then
+  echo 'Pinned migration files did not match the six-entry retail manifest.' >&2
+  exit 1
+fi
 
-read_history() {
-  pg -c 'SELECT migration_name, checksum FROM tapora."_prisma_migrations"
-         WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL AND applied_steps_count = 1 ORDER BY migration_name'
+expected_history=$(awk '{ split($2, path, "/"); print path[4] "|" $1 }' "$manifest")
+observed_history() {
+  pg -c 'SELECT migration_name, checksum, finished_at IS NOT NULL AND rolled_back_at IS NULL AND applied_steps_count = 1
+         FROM tapora."_prisma_migrations" ORDER BY migration_name'
 }
-
-check_history() {
-  local count=$1 total expected observed
-  total=$(pg -c 'SELECT count(*) FROM tapora."_prisma_migrations"') || return 1
-  [[ "$total" == "$count" ]] || return 1
-  expected=$(history "$count") || return 1
-  observed=$(read_history) || return 1
-  [[ "$expected" == "$observed" ]]
+with_completed_flag() {
+  sed 's/$/|t/'
 }
 
 connection_check=$(pg -f "$control/verify-production-connection.sql") || {
@@ -95,28 +89,38 @@ case "$upstream_tls" in
     exit 1
     ;;
 esac
-if check_history 3; then
-  echo 'Exactly migration 20261204000000_telegram_auth_notifications is pending in the live ledger.'
+observed=$(observed_history)
+baseline=$(head -n 4 <<< "$expected_history" | with_completed_flag)
+complete=$(with_completed_flag <<< "$expected_history")
+if [[ "$observed" == "$baseline" ]]; then
+  pg -f "$control/verify-production-baseline.sql" >/dev/null
+  prisma migrate diff --from-config-datasource --to-schema ../baseline/server/prisma/schema.prisma --exit-code
+  echo 'Four baseline migration checksums, private schema, runtime restrictions and zero baseline drift verified.'
   rc=0
   prisma migrate status || rc=$?
-  if [[ "$rc" != 1 ]] || ! grep -q '20261204000000_telegram_auth_notifications' "$scratch/prisma.log" ||
-    ! grep -q 'have not yet been applied' "$scratch/prisma.log" || grep -qE '\bP[0-9]{4}\b|^Error:' "$scratch/prisma.log"; then
-    echo 'Native Prisma did not confirm the expected pending migration.'
+  reported_pending=$(sed -nE 's/^[[:space:]]*([0-9]{14}_[a-z0-9_]+)[[:space:]]*$/\1/p' "$scratch/prisma.log")
+  if [[ "$rc" != 1 || "$reported_pending" != "$(printf '%s\n' "${pending[@]}")" ]] ||
+     ! grep -qi 'have not yet been applied' "$scratch/prisma.log" ||
+     grep -qE '\bP[0-9]{4}\b|^Error:' "$scratch/prisma.log"; then
+    echo 'Native Prisma did not confirm exactly the two reviewed pending retail migrations.' >&2
     exit 1
   fi
-  echo 'Native Prisma confirmed the expected pending migration.'
+  printf 'Native Prisma confirmed pending migration: %s\n' "${pending[@]}"
   if [[ "$operation" == status ]]; then exit 0; fi
   prisma migrate deploy
-elif [[ "$operation" == apply ]] && check_history 4; then
-  echo 'The fourth migration is already recorded correctly. Continuing with grants and checks.'
+elif [[ "$observed" == "$complete" ]]; then
+  echo 'All six reviewed migrations are recorded. Checking current schema and grants.'
 else
-  echo 'Unexpected migration history. No changes applied.'
+  echo 'Unexpected, partial or failed migration history. Stop and review the live ledger before proceeding.' >&2
   exit 1
 fi
 
-check_history 4
+[[ "$(observed_history)" == "$complete" ]]
 prisma migrate status
 prisma migrate diff --from-config-datasource --to-schema server/prisma/schema.prisma --exit-code
-pg -v runtime_role=tapora_runtime -f infra/postgres/runtime-grants.sql >/dev/null
+if [[ "$operation" == apply ]]; then
+  pg -v runtime_role=tapora_runtime -f infra/postgres/runtime-grants.sql >/dev/null
+fi
 pg -f "$control/verify-production-migration.sql" >/dev/null
-echo 'Production migration history, schema drift, tables, indexes, constraints and runtime grants verified.'
+pg -f infra/postgres/verify-retail-migration.sql >/dev/null
+echo 'Verified six migration checksums, zero schema drift, readiness, and Telegram and retail runtime privileges.'
