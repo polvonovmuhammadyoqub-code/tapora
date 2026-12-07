@@ -60,7 +60,9 @@ switch (call) {
     checkRequest('synthetic-account-token', 'api001.backblazeb2.com');
     assert.equal(query('bucketId'), bucket);
     json({ bucketId: bucket, authorizationToken: 'synthetic-upload-token',
-      uploadUrl: 'https://pod-000-1005-03.backblaze.com/b2api/v4/b2_upload_file?cvt=c001_v0001005_t0027&bucket=' + bucket });
+      uploadUrl: process.env.TAPORA_B2_WRONG_UPLOAD_HOST
+        ? 'https://example.invalid/b2api/v4/b2_upload_file'
+        : 'https://pod-000-1005-03.backblaze.com/b2api/v4/b2_upload_file?cvt=c001_v0001005_t0027&bucket=' + bucket });
     break;
   case 'b2_upload_file': {
     checkRequest('synthetic-upload-token', 'pod-000-1005-03.backblaze.com');

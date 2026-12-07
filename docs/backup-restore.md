@@ -171,10 +171,11 @@ A small pilot can fit within B2's first **10 GB** of storage and included egress
 3. Create a GitHub environment named **production-backup**. Select **Selected branches and tags** and allow only **main** with no tag rule. Add an independent required reviewer, enable **Prevent self-review** and disable **Allow administrators to bypass configured protection rules**. Enter the variables and secrets below only in this environment. Keep the existing **production** migration environment. [GitHub environments](https://github.com/polvonovmuhammadyoqub-code/tapora/settings/environments)
 4. Use the already approved Tapora database backup login with access to every row in `tapora` and `auth`. Supply its project-qualified session-pooler username. Confirm the approved disposable email identity already exists and has no staff membership, admin privileges or MFA factors. Confirm separate custody of the age key and recovery access to provider, signing, mail and OAuth settings.
 
-**B2 key request body**. Replace `BUCKET_ID` with the ID of the approved bucket. The sample requests a two-day key. Expire or revoke it when the approved drill is complete.
+**B2 key request body**. Replace `ACCOUNT_ID` with the custodian's B2 account ID and `BUCKET_ID` with the ID of the approved bucket. The sample requests a two-day key. Expire or revoke it when the approved drill is complete.
 
 ```json
 {
+  "accountId": "ACCOUNT_ID",
   "keyName": "tapora-retail-backup",
   "bucketIds": ["BUCKET_ID"],
   "namePrefix": "tapora/retail/",

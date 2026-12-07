@@ -117,6 +117,7 @@ expect_failure() {
 expect_failure 'preparation' bash "$control/cloud-retail-backup.sh" production
 expect_failure 'approved object storage and source TLS' env TAPORA_B2_PUBLIC=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure 'approved object storage and source TLS' env TAPORA_B2_ELEVATED=1 bash "$control/cloud-retail-backup.sh" synthetic
+expect_failure 'private storage round trip' env TAPORA_B2_WRONG_UPLOAD_HOST=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure 'private storage round trip' env TAPORA_B2_UNLOCKED=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure 'private storage round trip' env TAPORA_B2_TAMPER=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure 'disposable login on isolated GoTrue' env DISPOSABLE_AUTH_PASSWORD=wrong-synthetic-password bash "$control/cloud-retail-backup.sh" synthetic
