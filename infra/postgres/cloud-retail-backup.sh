@@ -55,11 +55,9 @@ tag="tapora-$(openssl rand -hex 12)"
 local_pg="$tag-pg"
 local_auth="$tag-auth"
 chmod 700 "$scratch"
-exec >/dev/null 2>&1
-disable_swap() {
-  [[ $(awk 'END {print NR}' /proc/swaps) == 1 ]]
-}
-disable_swap
+exec >/dev/null
+if [[ "$mode" == production ]]; then exec 2>&1; fi
+[[ $(awk 'END {print NR}' /proc/swaps) == 1 ]]
 case "$mode" in
   production)
     [[ ${GITHUB_REPOSITORY:-} == polvonovmuhammadyoqub-code/tapora &&
@@ -237,6 +235,8 @@ jq -er '.access_token | select(test("^[A-Za-z0-9._-]+$"))' "$scratch/session.jso
 
 stage='cleanup and freshness'
 timeout 30s docker rm -fv "$local_auth" "$local_pg"
+[[ -z $(timeout 20s docker ps -aq --filter "label=org.tapora.backup=$tag") ]]
+tag=
 rm -rf -- "$scratch"
 scratch=
 # Only sanitized metadata may leave this process, after the complete verification.

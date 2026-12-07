@@ -64,7 +64,8 @@ INSERT INTO tapora."Merchant" (id,name) VALUES ('10000000-0000-4000-8000-0000000
 INSERT INTO tapora."Store" (id,"merchantId",name)
   VALUES ('10000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000002','Synthetic branch');
 INSERT INTO tapora."Terminal" (id,"merchantId","storeId",name)
-  VALUES ('10000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000002','Synthetic lane');
+  VALUES ('10000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000002',
+          '10000000-0000-4000-8000-000000000003','Synthetic lane');
 INSERT INTO tapora."Receipt" (id,"merchantId","terminalId","externalSaleId","idempotencyKey",
   "requestHash","totalTiyin","occurredAt","claimedById","claimedAt")
   SELECT '10000000-0000-4000-8000-000000000005','10000000-0000-4000-8000-000000000002',
@@ -112,8 +113,9 @@ expect_failure() {
   grep -Fq "$expected" "$scratch/failure"
   if grep -Eq 'Retail backup verified|[a-f0-9]{40}\|[0-9]{4}-' "$scratch/failure"; then exit 1; fi
 }
+expect_failure 'preparation' bash "$control/cloud-retail-backup.sh" production
 expect_failure 'approved object storage and source TLS' env TAPORA_S3_PUBLIC=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure 'private storage round trip' env TAPORA_S3_TAMPER=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure 'disposable login on isolated GoTrue' env DISPOSABLE_AUTH_PASSWORD=wrong-synthetic-password bash "$control/cloud-retail-backup.sh" synthetic
 [[ $(<"$GITHUB_STEP_SUMMARY") == 'synthetic fixture only' ]]
-echo 'PASS public bucket, corrupt download and incorrect Auth credentials fail with no attestation.'
+echo 'PASS unapproved production invocation, public bucket, corrupt download and incorrect Auth credentials fail without attestation.'
