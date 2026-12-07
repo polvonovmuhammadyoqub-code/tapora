@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, devices, webkit } from 'playwright';
+import { verifyPremiumLanding } from './landing-browser-check.mjs';
 import { createDatabase } from '../server/dist/db.js';
 import { testAdmin, testIdentity } from '../server/test/admin-auth.ts';
 
@@ -454,6 +455,7 @@ try {
   const pageErrors = [];
   context.on('page', (page) => page.on('pageerror', (error) => pageErrors.push(error.name)));
   try {
+    await verifyPremiumLanding(browser, origin);
     await checkHomeScreenIcons(context);
     console.log('PASS Tapora home screen metadata and icon image decoding');
     const cashier = await context.newPage();

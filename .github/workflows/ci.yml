@@ -33,6 +33,15 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npx playwright install --with-deps chromium webkit
       - name: Verify PostgreSQL 17 migrations, TLS, runtime grants and browser flows
+        env:
+          TAPORA_LANDING_QA_DIR: ${{ runner.temp }}/tapora-landing-qa
         run: npm run test:postgres
+      - name: Upload isolated landing visual QA
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tapora-landing-visual-qa
+          path: ${{ runner.temp }}/tapora-landing-qa
+          if-no-files-found: ignore
       - if: always()
         run: docker compose down

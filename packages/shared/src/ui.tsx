@@ -228,35 +228,11 @@ export function ThemeToggle({ dark = false }: { dark?: boolean }) {
   );
 }
 
+const taporaLogo = new URL('./assets/tapora-logo.svg', import.meta.url).href;
+
 export function TaporaMark({ size = 34 }: { size?: number }) {
-  return (
-    <span
-      className="inline-grid shrink-0 place-items-center"
-      style={{ width: size, height: size }}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 36 36" className="h-full w-full" fill="none">
-        <defs>
-          <linearGradient id="tapora-t-top" x1="4" y1="6" x2="32" y2="14" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#34D399" />
-            <stop offset="1" stopColor="#10B981" />
-          </linearGradient>
-          <linearGradient id="tapora-t-stem" x1="18" y1="12" x2="12" y2="32" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#10B981" />
-            <stop offset="1" stopColor="#065F46" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M7 7.5C7 6.12 8.12 5 9.5 5H29.5C30.88 5 31.8 6.45 31.1 7.65L28.7 11.75C28.25 12.52 27.42 13 26.53 13H6.5C5.12 13 4.2 11.55 4.9 10.35L7 7.5Z"
-          fill="url(#tapora-t-top)"
-        />
-        <path
-          d="M15.8 14.5H23.2L18.4 29.8C18.08 30.82 17.13 31.5 16.06 31.5H11.6C10.12 31.5 9.08 30.04 9.56 28.64L14.2 15.6C14.45 14.94 15.09 14.5 15.8 14.5Z"
-          fill="url(#tapora-t-stem)"
-        />
-      </svg>
-    </span>
-  );
+  return <img src={taporaLogo} alt="" width={size} height={size} aria-hidden="true"
+    className="inline-block shrink-0 rounded-[24%] object-contain" />;
 }
 
 const STAFF_WORKSPACE_LINKS = [
