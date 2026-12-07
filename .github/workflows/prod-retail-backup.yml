@@ -1,0 +1,89 @@
+name: Tapora Production Retail Backup (Controlled)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tapora-prod-migration
+  cancel-in-progress: false
+
+jobs:
+  policy:
+    if: github.repository == 'polvonovmuhammadyoqub-code/tapora' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify backup environment protection
+        run: |
+          set -euo pipefail
+          base=https://api.github.com/repos/polvonovmuhammadyoqub-code/tapora/environments/production-backup
+          curl -fsS --max-time 20 "$base" | jq -e '
+            .can_admins_bypass == false and
+            .deployment_branch_policy.custom_branch_policies == true and
+            .deployment_branch_policy.protected_branches == false and
+            any(.protection_rules[];
+              .type == "required_reviewers" and .prevent_self_review == true and (.reviewers|length) > 0)
+          ' >/dev/null
+          curl -fsS --max-time 20 "$base/deployment-branch-policies?per_page=2" | jq -e '
+            .total_count == 1 and .branch_policies == [.branch_policies[0]] and
+            .branch_policies[0].name == "main" and .branch_policies[0].type == "branch"
+          ' >/dev/null
+
+  backup:
+    needs: policy
+    environment: production-backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the immutable retail target
+        run: |
+          set -euo pipefail
+          release=$(sed -nE 's/^  RELEASE_SHA: ([a-f0-9]{40})$/\1/p' .github/workflows/prod-migration.yml)
+          [[ "$release" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$release" HEAD
+          git worktree add --detach "$RUNNER_TEMP/tapora-verified-release" "$release"
+          (cd "$RUNNER_TEMP/tapora-verified-release" &&
+            sha256sum --check --status "$GITHUB_WORKSPACE/infra/postgres/retail-migrations.sha256")
+          echo "RELEASE_SHA=$release" >> "$GITHUB_ENV"
+          echo "RELEASE_DIRECTORY=$RUNNER_TEMP/tapora-verified-release" >> "$GITHUB_ENV"
+      - name: Prepare verified tools and a memory-only restore
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo swapoff -a
+          bash infra/postgres/setup-cloud-backup-tools.sh
+      - name: Use the approved S3 role through OIDC
+        uses: aws-actions/configure-aws-credentials@a7f813323b74cca5ad725a7438839cc3654d731d # v6
+        with:
+          aws-region: ${{ vars.TAPORA_BACKUP_AWS_REGION }}
+          role-to-assume: ${{ vars.TAPORA_BACKUP_STORAGE_ROLE_ARN }}
+          allowed-account-ids: ${{ vars.TAPORA_BACKUP_BUCKET_OWNER }}
+          role-duration-seconds: 3600
+          mask-aws-account-id: true
+          unset-current-credentials: true
+      - name: Verify Supabase CA and pooler hostname
+        run: bash infra/postgres/verify-production-tls.sh
+      - name: Encrypt, store and verify production backup
+        env:
+          TAPORA_BACKUP_USER: ${{ vars.TAPORA_BACKUP_USER }}
+          TAPORA_BACKUP_PASSWORD: ${{ secrets.TAPORA_BACKUP_PASSWORD }}
+          AGE_RECIPIENT: ${{ vars.TAPORA_BACKUP_AGE_RECIPIENT }}
+          AGE_IDENTITY: ${{ secrets.TAPORA_BACKUP_AGE_IDENTITY }}
+          DISPOSABLE_AUTH_ID: ${{ secrets.TAPORA_BACKUP_AUTH_ID }}
+          DISPOSABLE_AUTH_EMAIL: ${{ secrets.TAPORA_BACKUP_AUTH_EMAIL }}
+          DISPOSABLE_AUTH_PASSWORD: ${{ secrets.TAPORA_BACKUP_AUTH_PASSWORD }}
+          BACKUP_BUCKET: ${{ vars.TAPORA_BACKUP_BUCKET }}
+          BACKUP_BUCKET_OWNER: ${{ vars.TAPORA_BACKUP_BUCKET_OWNER }}
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: 'true'
+        run: bash infra/postgres/cloud-retail-backup.sh production
