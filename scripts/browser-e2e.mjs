@@ -329,11 +329,40 @@ async function merchantAnalytics(context) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 }
 
+async function guestDuringAuthFailure(context, cashier) {
+  await button(cashier, 'Record simulated sale').click();
+  await visible(button(cashier, 'Generate QR'));
+  await button(cashier, 'Generate QR').click();
+  await visible(label(cashier, 'Claim link'));
+  const customer = await context.newPage();
+  try {
+    let guestFallback = false;
+    await customer.route('**/api/v1/handoffs/*/complete', async (route) => {
+      const headers = route.request().headers();
+      if (headers.authorization) {
+        return route.fulfill({ status: 503, json: { error: {
+          code: 'AUTH_UNAVAILABLE', message: 'Synthetic Auth outage.',
+        } } });
+      }
+      guestFallback = true;
+      await route.continue();
+    });
+    await customer.goto(await label(cashier, 'Claim link').inputValue());
+    await ensureEnglish(customer);
+    await confirmPhone(cashier, customer);
+    await visible(customer.getByRole('heading', { name: 'Chorsu Market' }));
+    assert.equal(guestFallback, true);
+    await visible(customer.getByRole('link', { name: 'Save to Tapora Wallet' }));
+  } finally {
+    await customer.close();
+  }
+}
+
 async function recoverCashierSale(context) {
   const page = await context.newPage();
   try {
     await page.goto(origin + '/cashier/');
-    await signIn(page, 'cashier');
+    await visible(button(page, 'Sign out'));
     const ingestPath = '**/api/v1/receipts/ingest';
     let firstKey;
     let firstPayload;
@@ -437,6 +466,8 @@ try {
     console.log('PASS static NFC landing and transaction pairing');
     await merchantAnalytics(context);
     console.log('PASS merchant receipt and analytics from browser session');
+    await guestDuringAuthFailure(context, cashier);
+    console.log('PASS confirmed guest receipt remains available during optional Auth failure');
     await recoverCashierSale(context);
     console.log('PASS cashier reload recovers an unacknowledged online sale with its original key');
     await syncOffline(context);
