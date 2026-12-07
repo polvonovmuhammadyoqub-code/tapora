@@ -75,8 +75,8 @@ INSERT INTO tapora."ReceiptItem" ("receiptId","merchantId",position,name,quantit
 SQL
 
 mkdir "$scratch/storage" "$scratch/bin"
-ln -s "$control/test-cloud-backup-aws.mjs" "$scratch/bin/aws"
-chmod u+x "$control/test-cloud-backup-aws.mjs"
+ln -s "$control/test-cloud-backup-b2.mjs" "$scratch/bin/curl"
+chmod u+x "$control/test-cloud-backup-b2.mjs"
 export TAPORA_REAL_DOCKER
 TAPORA_REAL_DOCKER=$(command -v docker)
 export TAPORA_FIXTURE_PG="$pg_name" TAPORA_FIXTURE_MARKER="$scratch/concurrent-write"
@@ -91,8 +91,9 @@ fi
 exec "$TAPORA_REAL_DOCKER" "$@"
 WRAPPER
 chmod u+x "$scratch/bin/docker"
-export PATH="$scratch/bin:$PATH" BACKUP_BUCKET=tapora-synthetic-backup BACKUP_BUCKET_OWNER=111111111111
-export TAPORA_S3_FIXTURE="$scratch/storage"
+export PATH="$scratch/bin:$PATH" BACKUP_BUCKET=tapora-synthetic-backup BACKUP_BUCKET_ID=1234567890abcdef12345678
+export B2_KEY_ID=synthetic-key-id B2_APPLICATION_KEY=synthetic-key
+export TAPORA_B2_FIXTURE="$scratch/storage"
 export RELEASE_DIRECTORY="$PWD" RELEASE_SHA AGE_IDENTITY AGE_RECIPIENT
 RELEASE_SHA=$(git rev-parse HEAD)
 age-keygen -o "$scratch/key" 2>/dev/null
@@ -104,7 +105,7 @@ printf 'synthetic fixture only\n' > "$GITHUB_STEP_SUMMARY"
 # The full path is exercised first, with a real persisted Auth account and signed session.
 TAPORA_TEST_SHARED_SNAPSHOT=1 bash "$control/cloud-retail-backup.sh" synthetic
 [[ -f "$TAPORA_FIXTURE_MARKER" && $(pg -c 'SELECT count(*) FROM tapora."Merchant"') == 2 ]]
-[[ $(find "$TAPORA_S3_FIXTURE" -type f | wc -l) == 2 ]]
+[[ $(find "$TAPORA_B2_FIXTURE" -type f -name '*.age' | wc -l) == 2 ]]
 
 expect_failure() {
   local expected=$1
@@ -114,8 +115,10 @@ expect_failure() {
   if grep -Eq 'Retail backup verified|[a-f0-9]{40}\|[0-9]{4}-' "$scratch/failure"; then exit 1; fi
 }
 expect_failure 'preparation' bash "$control/cloud-retail-backup.sh" production
-expect_failure 'approved object storage and source TLS' env TAPORA_S3_PUBLIC=1 bash "$control/cloud-retail-backup.sh" synthetic
-expect_failure 'private storage round trip' env TAPORA_S3_TAMPER=1 bash "$control/cloud-retail-backup.sh" synthetic
+expect_failure 'approved object storage and source TLS' env TAPORA_B2_PUBLIC=1 bash "$control/cloud-retail-backup.sh" synthetic
+expect_failure 'approved object storage and source TLS' env TAPORA_B2_ELEVATED=1 bash "$control/cloud-retail-backup.sh" synthetic
+expect_failure 'private storage round trip' env TAPORA_B2_UNLOCKED=1 bash "$control/cloud-retail-backup.sh" synthetic
+expect_failure 'private storage round trip' env TAPORA_B2_TAMPER=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure 'disposable login on isolated GoTrue' env DISPOSABLE_AUTH_PASSWORD=wrong-synthetic-password bash "$control/cloud-retail-backup.sh" synthetic
 [[ $(<"$GITHUB_STEP_SUMMARY") == 'synthetic fixture only' ]]
-echo 'PASS unapproved production invocation, public bucket, corrupt download and incorrect Auth credentials fail without attestation.'
+echo 'PASS unapproved production invocation, public bucket, elevated key, insufficient retention, corrupt download and incorrect Auth credentials fail without attestation.'

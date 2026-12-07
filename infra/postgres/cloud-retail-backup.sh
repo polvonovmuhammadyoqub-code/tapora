@@ -157,6 +157,7 @@ printf '%s  %s\n' "$digest" "$scratch/stored.dump.age" | sha256sum --check --sta
 timeout 15m age -d -i "$scratch/identity" -o "$scratch/restore.dump" "$scratch/stored.dump.age"
 timeout 120s age -d -i "$scratch/identity" -o "$scratch/stored.manifest" "$scratch/stored.manifest.age"
 cmp -s "$scratch/source.manifest" "$scratch/stored.manifest"
+unset b2_token b2_api b2_download
 rm -- "$scratch"/stored.dump.age "$scratch"/stored.manifest.age "$scratch"/identity
 
 stage='archive contents and isolated PostgreSQL restore'
@@ -252,7 +253,7 @@ else
   {
     printf '### Retail backup verified\n\n'
     printf 'Read-only shared snapshot, migration history, full manifest, storage download and isolated GoTrue login passed.\n\n'
-    printf 'Private S3 prefix: `%s`\n\n' "$prefix"
+    printf 'Private B2 prefix: `%s`\n\n' "$prefix"
     printf 'Database object version: `%s`\n\nManifest object version: `%s`\n\n' "$dump_version" "$manifest_version"
     printf 'Copy this value only after reviewing custody and verification evidence:\n\n```\n%s\n```\n' "$BACKUP_ATTESTATION"
   } >> "$GITHUB_STEP_SUMMARY"
