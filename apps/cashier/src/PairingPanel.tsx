@@ -9,6 +9,7 @@ export function PairingPanel({ pairing, token, nfc }: { pairing: StartedPairing;
   const [status, setStatus] = useState<StaffPairingStatus>(pairing);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  const [pollError, setPollError] = useState('');
   const [busy, setBusy] = useState(false);
   const endpoint = `/staff/pairings/${pairing.id}`;
   const active = ['WAITING', 'CONNECTED', 'CONFIRMED'].includes(status.state);
@@ -21,9 +22,12 @@ export function PairingPanel({ pairing, token, nfc }: { pairing: StartedPairing;
     async function poll() {
       try {
         const result = await request<StaffPairingStatus>(endpoint, token, { signal: controller.signal });
-        if (!controller.signal.aborted) setStatus(result);
+        if (!controller.signal.aborted) {
+          setStatus(result);
+          setPollError('');
+        }
       } catch (failure) {
-        if (!controller.signal.aborted) setError(errorText(failure));
+        if (!controller.signal.aborted) setPollError(errorText(failure));
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(() => void poll(), active ? 1700 : 5000);
       }
@@ -51,7 +55,7 @@ export function PairingPanel({ pairing, token, nfc }: { pairing: StartedPairing;
   return <div className="space-y-4 border-t border-[var(--border-color)] pt-4">
     <p role="status" className="text-sm font-semibold">{copy.states[status.state]}</p>
     {status.telegramDelivery && <p className="text-xs">Telegram · {copy.delivery[status.telegramDelivery]}</p>}
-    {error && <Notice error>{error}</Notice>}
+    {(error || pollError) && <Notice error>{error || pollError}</Notice>}
     {active && <>
       {nfc && <p className="tapora-subtle rounded-xl p-3 text-sm">
         {copy.checkoutCode} <strong className="block font-mono tracking-wider">{pairing.code}</strong>

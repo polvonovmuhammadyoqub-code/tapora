@@ -16,6 +16,11 @@ User suspension blocks Auth-derived API access and Telegram receipt delivery. Me
 
 ## Checkout
 
+`GET /staff/terminals/:id/products` returns up to 100 active catalog entries as `{id,name,sku,listPriceTiyin}[]`. It uses the same active branch, tenant and staff checks as receipt ingestion. The response excludes inventory balances and business-management fields. A disallowed or inactive terminal returns `404 NOT_FOUND`.
+
+The cashier stores the exact sale body and idempotency key in the browser outbox before submitting. After an interrupted acknowledgement, retry the pending sale or use **Sync Outbox** after reopening the workspace. The queue retains rejected sales with their reason for reconciliation with the fiscal POS. A browser that cannot write to its local outbox does not submit the sale.
+
+
 1. Ingest and retain the existing `receiptId`. To start, staff send `POST /staff/receipts/:receiptId/pairings` with no body. The server returns `201 {id,state,expiresAt,code,nfcUrl,qrUrl,qrImage}`. State starts at `WAITING`. Starting again cancels any incomplete active pairing for that receipt and revokes legacy links for it. Use this endpoint only on an explicit cashier action.
 2. Program the terminal's `nfcUrl` once. It is `/tap/{terminalPublicId}`, where the ID is separate from the internal terminal ID and remains stable across sales or agent credential changes. The page presents a form for that sale's 12-character uppercase hexadecimal checkout code. The QR for the same pairing opens `/handoff#code=…` and prefills the code. A public terminal ID grants no receipt access.
 3. The customer sends `POST /handoffs/connect` with `{code,terminalPublicId?}`. Supply the terminal ID on the NFC page. QR uses the one-time sale code carried in its fragment. The server returns `201 {id,state,expiresAt,checkCode}` and a host-bound, HttpOnly, SameSite=Strict cookie scoped to `/api/v1/handoffs/{id}`. HTTPS cookies also use Secure. Immediately replace the URL with `/handoff/{id}`. The ID can be used in redirects. It cannot authenticate a request.
@@ -25,6 +30,8 @@ User suspension blocks Auth-derived API access and Telegram receipt delivery. Me
 7. The optional wallet action opens `/handoff/{id}/save`. After login, call the same completion endpoint with the same browser cookie and the bearer token. On success, navigate to `/receipt/{receiptId}`. Guest reads end after wallet save. Existing wallet authorization, Socket.IO updates and opted-in receipt notices apply. A later save attempt is accepted only for the original wallet owner and cannot transfer ownership.
 
 Staff states are `WAITING → CONNECTED → CONFIRMED → COMPLETED`. An incomplete session expires after three minutes or ends when cancelled. Nonselected browsers cannot obtain the receipt. The completed staff state may include `telegramDelivery` when the Telegram integration is enabled. Values are `NOT_REQUESTED`, `PENDING`, `SENDING`, `SENT`, `FAILED`, `UNKNOWN` and `CANCELLED`. `SENT` is the existing bot transport's provider acknowledgment. `UNKNOWN` is not success.
+
+Status polling uses a separate shared-IP budget from sale and confirmation requests. A still-valid guest handoff can complete if optional Supabase authentication is unavailable.
 
 The checkout code is untrusted until staff confirm the visible device code. A copied checkout code alone can create another pending connection, but it cannot read the receipt or displace an approved connection. The approved browser cookie is a bearer capability and must be protected like a sign-in cookie. Clear site data to relinquish guest access on a shared device. Copying a live browser's cookies defeats device possession and is outside the pilot's web trust boundary.
 

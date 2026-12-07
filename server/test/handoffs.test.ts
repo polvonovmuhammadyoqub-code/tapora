@@ -94,6 +94,14 @@ test('QR connects guests without Auth, isolates an intercepted link, serves a PD
   const [customer, staleCopy] = await Promise.all([connect(handoff), connect(handoff)]);
   assert.notEqual(customer.result.checkCode, staleCopy.result.checkCode);
   const route = `/handoffs/${handoff.id}`;
+  const staffStatus = await api(`/staff/pairings/${handoff.id}`, { account: 'cashier' });
+  assert.equal(staffStatus.status, 200);
+  assert.deepEqual(await staffStatus.json(), { id: handoff.id, state: 'CONNECTED', expiresAt: handoff.expiresAt });
+  assert.match(staffStatus.headers.get('RateLimit-Policy') ?? '', /q=1200/);
+  const customerStatus = await api(route + '/status', { cookie: customer.cookie });
+  assert.equal(customerStatus.status, 200);
+  assert.match(customerStatus.headers.get('RateLimit-Policy') ?? '', /q=1200/);
+  assert.match((await api(route + '/receipt', { cookie: customer.cookie })).headers.get('RateLimit-Policy') ?? '', /q=180/);
   assert.equal((await api(route + '/receipt', { cookie: customer.cookie })).status, 404);
   assert.equal((await api(route + '/complete', { cookie: customer.cookie, data: {} })).status, 409);
   assert.equal((await api(route + '/complete', { data: {} })).status, 404);

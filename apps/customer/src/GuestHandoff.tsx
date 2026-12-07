@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { pairingCodePattern, type CustomerPairing, type PairingCompletion, type ReceiptDetail } from '@tapora/shared';
 import { retailCopy, useI18n } from '@tapora/shared/i18n';
-import { AuthWorkspace, NonFiscal, Notice, Shell, errorText, request, useSupabaseAuth } from '@tapora/shared/ui';
+import { AuthWorkspace, NonFiscal, Notice, RequestError, Shell, errorText, request, useSupabaseAuth } from '@tapora/shared/ui';
 import { TelegramSignIn } from './TelegramAccess';
 
 export function ConnectHandoff({ terminalPublicId, qrCode }: { terminalPublicId?: string; qrCode?: string }) {
@@ -83,9 +83,18 @@ export function GuestHandoff({ id }: { id: string }) {
         setPairing(status);
         if (status.state === 'EXPIRED' || status.state === 'CANCELLED') return;
         if ((status.state === 'CONFIRMED' || status.state === 'COMPLETED') && mayComplete) {
-          const outcome = await request<PairingCompletion>(`${endpoint}/complete`, accessToken, {
+          const complete = (token?: string) => request<PairingCompletion>(`${endpoint}/complete`, token, {
             method: 'POST', signal: ctrl.signal,
           });
+          let outcome: PairingCompletion;
+          try {
+            outcome = await complete(accessToken);
+          } catch (failure) {
+            // An expired session or Auth outage cannot take away a valid in-person guest handoff.
+            if (!accessToken || !(failure instanceof RequestError) ||
+                !['UNAUTHENTICATED', 'AUTH_UNAVAILABLE'].includes(failure.code ?? '')) throw failure;
+            outcome = await complete();
+          }
           if (ctrl.signal.aborted) return;
           if (outcome.saved) {
             location.replace(`/receipt/${outcome.receiptId}`);

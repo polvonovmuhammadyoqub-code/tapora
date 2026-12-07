@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   claimTokenPattern, simulatedSale,
-  type ClaimChannel, type StartedPairing, type IngestionResult, type Paged, type PaymentMethod,
-  type ProductRow, type Profile, type ReceiptInput, type TerminalInfo,
+  type ClaimChannel, type StartedPairing, type IngestionResult, type PaymentMethod,
+  type CheckoutProduct, type ReceiptInput, type TerminalInfo,
 } from '@tapora/shared';
 import { receiptInput } from '@tapora/shared/validation';
 import { useI18n } from '@tapora/shared/i18n';
@@ -64,6 +64,7 @@ async function openCashierDb() {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('Close other cashier tabs and try again.'));
   });
 }
 
@@ -97,29 +98,16 @@ function CashierPos({ token }: { token: string }) {
   const { t, money } = useI18n();
   const online = useOnlineStatus();
   const { data: terminals, error: terminalError } = useResource<TerminalInfo[]>('/terminals', token);
-  const { data: profile } = useResource<Profile>('/me', token);
-
   const [selectedTerminal, setSelectedTerminal] = useState('');
   const activeTerminal = terminals?.find((term) => term.id === selectedTerminal) ?? terminals?.[0];
   const terminalId = activeTerminal?.id ?? '';
-
-  const canReadMerchantCatalog = Boolean(
-    activeTerminal &&
-      profile?.memberships.some(
-        (m) => m.merchantId === activeTerminal.merchantId && (m.role === 'OWNER' || m.role === 'MANAGER'),
-      ),
-  );
-  const { data: merchantProducts } = useResource<Paged<ProductRow>>(
-    canReadMerchantCatalog && activeTerminal ? `/business/${activeTerminal.merchantId}/products?page=1&limit=50` : null,
-    token,
+  const { data: merchantProducts, error: catalogError } = useResource<CheckoutProduct[]>(
+    terminalId ? `/staff/terminals/${terminalId}/products` : null, token,
   );
 
   const [catalogSearch, setCatalogSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
-  const [cart, setCart] = useState<CartLine[]>([
-    { name: 'Non bread', quantity: 2, unitPriceTiyin: 650_000 },
-    { name: 'Green tea', quantity: 1, unitPriceTiyin: 2_500_000 },
-  ]);
+  const [cart, setCart] = useState<CartLine[]>([]);
   const [customName, setCustomName] = useState('');
   const [customQty, setCustomQty] = useState('1');
   const [customPriceUzs, setCustomPriceUzs] = useState('');
@@ -140,13 +128,12 @@ function CashierPos({ token }: { token: string }) {
     let active = true;
     outboxTx<OfflineEntry[]>('readonly', (s) => s.index('terminal').getAll(terminalId))
       .then((rows) => { if (active) setOfflineQueue(rows.sort((a, b) => a.createdAt - b.createdAt)); })
-      .catch(() => {});
+      .catch((failure: unknown) => { if (active) setError(errorText(failure)); });
     return () => { active = false; };
   }, [terminalId]);
 
   const allCatalogItems = useMemo(() => {
-    const fromMerchant = (merchantProducts?.items ?? [])
-      .filter((p) => p.active)
+    const fromMerchant = (merchantProducts ?? [])
       .map((p) => ({ name: p.name, unitPriceTiyin: p.listPriceTiyin, category: 'SKU', sku: p.sku, productId: p.id }));
     return [
       ...fromMerchant,
@@ -225,7 +212,7 @@ function CashierPos({ token }: { token: string }) {
   }
 
   async function ingestSale(overrideSale?: ReceiptInput, overrideKey?: string) {
-    if (!terminalId) return;
+    if (!terminalId || busy) return;
     setError('');
     setStatusMsg('');
     const key = overrideKey ?? pending?.key ?? crypto.randomUUID();
@@ -237,15 +224,18 @@ function CashierPos({ token }: { token: string }) {
       return;
     }
 
-    const entry = { key, sale };
+    const entry = { key, sale, createdAt: Date.now() };
     setPending(entry);
     setBusy(true);
     try {
+      await outboxTx('readwrite', (store) => store.put(entry));
       const result = await request<IngestionResult>('/receipts/ingest', token, {
         method: 'POST',
         headers: { 'Idempotency-Key': entry.key },
         body: JSON.stringify(entry.sale),
       });
+      await outboxTx('readwrite', (store) => store.delete(entry.key));
+      if (!overrideSale) setCart([]);
       setActiveReceipt({ id: result.receiptId, externalSaleId: entry.sale.externalSaleId, totalTiyin: entry.sale.totalTiyin });
       setSessionHistory((prev) => [
         {
@@ -262,6 +252,15 @@ function CashierPos({ token }: { token: string }) {
       setHandoff(undefined);
     } catch (failure) {
       setError(errorText(failure));
+      if (failure instanceof RequestError && [400, 409, 413, 422].includes(failure.status)) {
+        try {
+          await outboxTx('readwrite', (store) => store.put({ ...entry, blockedReason: failure.message }));
+          setPending(undefined);
+          setOfflineQueue((previous) => [...previous.filter((row) => row.key !== key), { ...entry, blockedReason: failure.message }]);
+        } catch (storageError) {
+          setError(errorText(storageError));
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -269,15 +268,16 @@ function CashierPos({ token }: { token: string }) {
 
   async function recordSimulatedPreset() {
     if (!terminalId) return;
-    const key = pending?.key ?? crypto.randomUUID();
+    const key = crypto.randomUUID();
     const preset = { ...simulatedSale(terminalId, key), paymentMethod };
     await ingestSale(preset, key);
   }
 
   async function queueOfflineSale() {
-    if (!terminalId || cart.length === 0) return;
+    if (!terminalId || busy || (!pending && cart.length === 0)) return;
     setError('');
     setStatusMsg('');
+    setBusy(true);
     try {
       const key = pending?.key ?? crypto.randomUUID();
       const sale = pending?.sale ?? buildSalePayload(key);
@@ -285,14 +285,17 @@ function CashierPos({ token }: { token: string }) {
       const rows = await outboxTx<OfflineEntry[]>('readonly', (s) => s.index('terminal').getAll(terminalId));
       setOfflineQueue(rows.sort((a, b) => a.createdAt - b.createdAt));
       setPending(undefined);
+      setCart([]);
       setStatusMsg(`${t.cashier.offlineQueue}: ${sale.externalSaleId}`);
     } catch (failure) {
       setError(errorText(failure));
+    } finally {
+      setBusy(false);
     }
   }
 
   async function syncOfflineQueue() {
-    if (!terminalId) return;
+    if (!terminalId || busy || pending) return;
     setBusy(true);
     setError('');
     setStatusMsg('');
@@ -309,6 +312,7 @@ function CashierPos({ token }: { token: string }) {
           });
           await outboxTx('readwrite', (s) => s.delete(entry.key));
           synced++;
+          setHandoff(undefined);
           setActiveReceipt({ id: res.receiptId, externalSaleId: entry.sale.externalSaleId, totalTiyin: entry.sale.totalTiyin });
           setSessionHistory((prev) => [
             {
@@ -329,12 +333,16 @@ function CashierPos({ token }: { token: string }) {
           throw err;
         }
       }
-      const next = await outboxTx<OfflineEntry[]>('readonly', (s) => s.index('terminal').getAll(terminalId));
-      setOfflineQueue(next.sort((a, b) => a.createdAt - b.createdAt));
       if (synced > 0) setStatusMsg(`Synced ${synced}`);
     } catch (err) {
       setError(errorText(err));
     } finally {
+      try {
+        const next = await outboxTx<OfflineEntry[]>('readonly', (s) => s.index('terminal').getAll(terminalId));
+        setOfflineQueue(next.sort((a, b) => a.createdAt - b.createdAt));
+      } catch (failure) {
+        setError(errorText(failure));
+      }
       setBusy(false);
     }
   }
@@ -392,7 +400,13 @@ function CashierPos({ token }: { token: string }) {
                   <select
                     className="tapora-input"
                     value={terminalId}
-                    onChange={(e) => setSelectedTerminal(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedTerminal(e.target.value);
+                      setActiveReceipt(undefined);
+                      setHandoff(undefined);
+                      setCart([]);
+                      setOfflineQueue([]);
+                    }}
                     disabled={busy || !!pending}
                   >
                     {terminals.map((term) => (
@@ -407,7 +421,7 @@ function CashierPos({ token }: { token: string }) {
                   <button
                     type="button"
                     onClick={() => void recordSimulatedPreset()}
-                    disabled={busy}
+                    disabled={busy || !!pending}
                     className="tapora-btn-secondary text-xs"
                   >
                     {t.cashier.recordSimulated}
@@ -425,6 +439,7 @@ function CashierPos({ token }: { token: string }) {
 
               {/* Search & Category Pills */}
               <div className="space-y-3 pt-1">
+                {catalogError && <Notice error>{catalogError}</Notice>}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-muted)]">{t.cashier.catalog}</h2>
                 </div>
@@ -607,7 +622,7 @@ function CashierPos({ token }: { token: string }) {
                 <button
                   type="button"
                   onClick={() => void ingestSale()}
-                  disabled={busy || cart.length === 0}
+                  disabled={busy || (!pending && cart.length === 0)}
                   className="tapora-btn-primary flex-1"
                 >
                   <CheckIcon size={16} />
@@ -616,7 +631,7 @@ function CashierPos({ token }: { token: string }) {
                 <button
                   type="button"
                   onClick={() => void queueOfflineSale()}
-                  disabled={busy || cart.length === 0}
+                  disabled={busy || (!pending && cart.length === 0)}
                   className="tapora-btn-secondary"
                 >
                   <WifiOffIcon size={15} />
@@ -676,7 +691,7 @@ function CashierPos({ token }: { token: string }) {
                 <h3 className="text-sm font-bold">{t.cashier.offlineQueue} ({offlineQueue.length})</h3>
                 <button
                   type="button"
-                  disabled={busy || !online || !offlineQueue.some((e) => !e.blockedReason)}
+                  disabled={busy || !!pending || !online || !offlineQueue.some((e) => !e.blockedReason)}
                   onClick={() => void syncOfflineQueue()}
                   className="tapora-btn-secondary text-xs"
                 >
@@ -690,7 +705,7 @@ function CashierPos({ token }: { token: string }) {
                 <ul className="divide-y divide-[var(--border-color)] text-xs">
                   {offlineQueue.map((entry) => (
                     <li key={entry.key} className="flex items-center justify-between gap-2 py-2">
-                      <span className="truncate font-mono">{entry.sale.externalSaleId}</span>
+                      <span className="truncate font-mono">{entry.sale.externalSaleId}{entry.blockedReason && <span className="block whitespace-normal">{entry.blockedReason}</span>}</span>
                       <span className="tabular-nums font-bold">{money(entry.sale.totalTiyin)}</span>
                     </li>
                   ))}
