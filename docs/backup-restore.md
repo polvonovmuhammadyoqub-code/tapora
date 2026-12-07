@@ -154,10 +154,18 @@ If a stage fails, leave the variable unset and keep any complete encrypted archi
 
 Use this option when the approved Windows host cannot run Docker and PostgreSQL. It performs the same pre-retail data checks on a dedicated ephemeral Linux runner. The synthetic workflow must pass first. Production access requires a separate GitHub environment approval. The production workflow shares a concurrency group with the controlled migration workflow, so the snapshot and migration jobs cannot overlap.
 
+### Choose the backup destination
+
+Use a private, versioned S3 bucket that an existing independent custodian already controls. The custodian owns the storage administration and retention policy. Store the age recovery key with a separate key custodian. Tapora operators can dispatch the approved workflow and record the verified object versions. They need no AWS account, AWS access keys, or local software. The workflow's AWS role can create and retrieve only backup objects under its prefix. It cannot delete object versions, administer the bucket, or access the age key in GitHub.
+
+The live Tapora Supabase project shares project administration and deletion with any Storage bucket inside it. Supabase database backups exclude Storage object contents. Supabase Storage provides object versioning and lifecycle policies in public alpha. The S3 interface does not yet support its versioning semantics or Object Lock. A private bucket there can hold an extra encrypted copy, but it cannot satisfy the independent custody requirement for this release. Render's free web filesystem is ephemeral. Tapora's public GitHub repository cannot provide private custody through workflow artifacts. [Supabase database backups](https://supabase.com/docs/guides/platform/backups) · [Supabase Storage versioning](https://supabase.com/docs/guides/storage/buckets/object-versioning) · [Supabase S3 compatibility](https://supabase.com/docs/guides/storage/s3/compatibility) · [Render free instances](https://render.com/docs/free#local-files-lost-on-redeploy) · [GitHub artifact access and retention](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+
+If no independent custodian has an approved destination, stop before dispatching the production backup. The remaining blocker is custody. Storage in a separate administrative boundary can be evaluated once its retention, version retrieval, restricted write permissions and recovery access are confirmed.
+
 ### One-time setup
 
 1. Create a separate GitHub environment named **production-backup**. Under Deployment branches and tags select **Selected branches and tags** and allow only the branch **main**, with no tag rule. Add an independent required reviewer, enable **Prevent self-review** and disable **Allow administrators to bypass configured protection rules**. Keep the existing **production** migration environment and its reviewer protection. Store backup configuration only in **production-backup**. [Repository environment settings](https://github.com/polvonovmuhammadyoqub-code/tapora/settings/environments)
-2. Use an existing, organization-approved private AWS S3 bucket and approved retention policy. Keep Block Public Access enabled for all four settings, a nonpublic bucket policy, object versioning enabled and HTTPS enforced. Arrange independent backup custody and retention. Limit the CI role to the bucket and objects under `tapora/retail/*`. Use a GitHub OIDC trust policy with audience `sts.amazonaws.com` and an exact subject `repo:polvonovmuhammadyoqub-code/tapora:environment:production-backup`. Constrain the cloud role to the storage account and reviewed region. It needs `s3:GetBucketPublicAccessBlock`, `s3:GetBucketPolicyStatus` and `s3:GetBucketVersioning` on the bucket, and `s3:PutObject` and `s3:GetObjectVersion` on the backup prefix. It does not need permission to delete objects or change bucket policy. The verified workflow requires a bucket policy to be present. S3 receives only age-encrypted files and enforces SHA-256, expected bucket ownership, conditional create and version-specific retrieval. Set up the destination and role through the organization's approved process. [GitHub OIDC trust for AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
+2. Ask the storage custodian for four non-secret values in one handoff: bucket name, region, owning AWS account ID and OIDC role ARN. The bucket must have all four Block Public Access settings enabled, an existing nonpublic bucket policy and object versioning enabled. Confirm HTTPS enforcement and a retention policy that preserves verified versions for the approved recovery period. Check expiration rules for current and noncurrent versions. Versioning alone does not prevent an administrator from deleting an object version. See [custodian policy templates](#custodian-policy-templates).
 3. Use an approved dedicated backup login with access to all rows in `tapora` and `auth`. Supply the Tapora session pooler username qualified with `.jqbrttxqchesgomfhtwp`. Dedicated names must end in `_backup` before the project suffix. You may use the existing approved `postgres` backup login if that is the authorized identity. Never use the migration or runtime login. Supply a previously approved, confirmed disposable email identity already in the snapshot. It must have no staff membership, Super Admin access or MFA factors. Confirm separate access to the provider, signing, mail and OAuth recovery material.
 4. Use an approved age X25519 key pair. Keep the escrowed private identity under separate key custody. The GitHub secret is a restricted recovery copy for the approved restore step. The S3 bucket stores encrypted archives and manifests. Keep the key out of the bucket, the repository and chat. The workflow requires the matching public recipient and one native age identity line.
 
@@ -177,6 +185,68 @@ Use this option when the approved Windows host cannot run Docker and PostgreSQL.
 | `TAPORA_BACKUP_AUTH_ID` | Approved disposable Auth UUID |
 | `TAPORA_BACKUP_AUTH_EMAIL` | Disposable Auth email |
 | `TAPORA_BACKUP_AUTH_PASSWORD` | Current disposable Auth password |
+
+### Custodian policy templates
+
+These templates are for an existing approved AWS account and bucket. Replace `BUCKET_NAME` and `AWS_ACCOUNT_ID` locally. Use the custodian's existing IAM OIDC provider for `token.actions.githubusercontent.com` and attach only the permissions below to the dedicated role. Keep the bucket policy and retention settings under independent administration. These templates require no long-lived AWS credential in GitHub.
+
+**Role trust policy**
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": {
+      "Federated": "arn:aws:iam::AWS_ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
+    },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": {
+      "StringEquals": {
+        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+        "token.actions.githubusercontent.com:sub": "repo:polvonovmuhammadyoqub-code/tapora:environment:production-backup"
+      }
+    }
+  }]
+}
+```
+
+**Role permissions**
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetBucketPublicAccessBlock",
+        "s3:GetBucketPolicyStatus",
+        "s3:GetBucketVersioning"
+      ],
+      "Resource": "arn:aws:s3:::BUCKET_NAME"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::BUCKET_NAME/tapora/retail/*",
+      "Condition": {
+        "StringEquals": {
+          "s3:if-none-match": "*",
+          "s3:x-amz-server-side-encryption": "AES256"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObjectVersion",
+      "Resource": "arn:aws:s3:::BUCKET_NAME/tapora/retail/*"
+    }
+  ]
+}
+```
+
+The workflow writes only if the unique object path is empty. It uses HTTPS, sends the encrypted object's SHA-256 and retrieves the exact stored version. The custodian reviews the effective role and bucket policies to confirm there are no additional delete or administration grants for the workflow. [GitHub OIDC trust for AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) · [S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)
 
 ### Operator sequence
 
