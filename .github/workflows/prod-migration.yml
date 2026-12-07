@@ -9,7 +9,7 @@ on:
         default: status
 
 env:
-  RELEASE_SHA: 202bb4fcccc6c6a8e5636aad7f140ecda5349a0c
+  RELEASE_SHA: f00e64e984572edc461b3b34367d988fa679dc9a
   BASELINE_SHA: 0c401c94b911da7a331cfff0efcc0a0530900f7d
 
 permissions:

@@ -30,9 +30,9 @@ try {
   assert.equal(recorded.status, 201);
   const { receiptId } = await recorded.json();
   const channel = useWebKit ? 'NFC' : 'QR';
-  const handoff = await api(`/staff/receipts/${receiptId}/handoff`, { token: cashierToken, body: { channel } });
+  const handoff = await api(`/staff/receipts/${receiptId}/pairings`, { token: cashierToken, body: {} });
   assert.equal(handoff.status, 201);
-  const { url } = await handoff.json();
+  const pairing = await handoff.json();
 
   browser = useWebKit ? await webkit.launch()
     : await chromium.launch({ executablePath: process.env.TAPORA_CHROMIUM_PATH });
@@ -43,7 +43,20 @@ try {
   const customer = await context.newPage();
   const errors = [];
   customer.on('pageerror', (error) => errors.push(error.name));
-  await customer.goto(url);
+  await customer.goto(channel === 'NFC' ? pairing.nfcUrl : pairing.qrUrl);
+  if (channel === 'NFC') {
+    await customer.getByLabel('Checkout code').fill(pairing.code);
+    await customer.getByRole('button', { name: 'Get receipt', exact: true }).click();
+  }
+  await customer.waitForURL(`**/handoff/${pairing.id}`);
+  assert.equal(new URL(customer.url()).hash, '');
+  const display = customer.getByRole('status').locator('strong');
+  await display.waitFor();
+  const checkCode = await display.textContent();
+  assert.equal((await api(`/staff/pairings/${pairing.id}/confirm`, { token: cashierToken, body: { checkCode } })).status, 200);
+  await customer.getByRole('heading', { name: merchant.name }).waitFor({ state: 'visible' });
+  const wallet = customer.getByRole('link', { name: 'Save to Tapora Wallet', exact: true });
+  await wallet.click();
   await customer.getByRole('button', { name: 'Sign in or register' }).click();
   const openBot = customer.getByRole('link', { name: 'Open Telegram bot' });
   await openBot.waitFor({ state: 'visible' });
@@ -56,12 +69,16 @@ try {
   assert.ok(otp);
   await customer.getByLabel('Six-digit Telegram code').fill(otp);
   await customer.getByRole('button', { name: 'Verify code', exact: true }).click();
-  await customer.getByRole('button', { name: 'Save receipt', exact: true }).click();
   await customer.getByRole('heading', { name: merchant.name }).waitFor({ state: 'visible' });
   assert.match(customer.url(), new RegExp(`/receipt/${receiptId}$`));
   assert.equal(await customer.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
+  const deliveryPath = `/staff/pairings/${pairing.id}`;
+  const pending = await api(deliveryPath, { token: cashierToken });
+  assert.equal((await pending.json()).telegramDelivery, 'PENDING');
   await fixture.drain();
+  const delivered = await api(deliveryPath, { token: cashierToken });
+  assert.equal((await delivered.json()).telegramDelivery, 'SENT');
   const notice = messages.findLast((entry) => entry.chatId === chatId && entry.keyboard?.[0]?.[0]?.url);
   assert.ok(notice);
   const secureLink = notice.keyboard[0][0].url;

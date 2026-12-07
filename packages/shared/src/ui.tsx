@@ -1,6 +1,6 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import {
-  createContext, useContext, useEffect, useId, useState, type FormEvent, type ReactNode,
+  createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode,
 } from 'react';
 import type { PublicConfig } from './index.js';
 import {
@@ -228,35 +228,11 @@ export function ThemeToggle({ dark = false }: { dark?: boolean }) {
   );
 }
 
+const taporaLogo = new URL('./assets/tapora-logo.svg', import.meta.url).href;
+
 export function TaporaMark({ size = 34 }: { size?: number }) {
-  return (
-    <span
-      className="inline-grid shrink-0 place-items-center"
-      style={{ width: size, height: size }}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 36 36" className="h-full w-full" fill="none">
-        <defs>
-          <linearGradient id="tapora-t-top" x1="4" y1="6" x2="32" y2="14" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#34D399" />
-            <stop offset="1" stopColor="#10B981" />
-          </linearGradient>
-          <linearGradient id="tapora-t-stem" x1="18" y1="12" x2="12" y2="32" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#10B981" />
-            <stop offset="1" stopColor="#065F46" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M7 7.5C7 6.12 8.12 5 9.5 5H29.5C30.88 5 31.8 6.45 31.1 7.65L28.7 11.75C28.25 12.52 27.42 13 26.53 13H6.5C5.12 13 4.2 11.55 4.9 10.35L7 7.5Z"
-          fill="url(#tapora-t-top)"
-        />
-        <path
-          d="M15.8 14.5H23.2L18.4 29.8C18.08 30.82 17.13 31.5 16.06 31.5H11.6C10.12 31.5 9.08 30.04 9.56 28.64L14.2 15.6C14.45 14.94 15.09 14.5 15.8 14.5Z"
-          fill="url(#tapora-t-stem)"
-        />
-      </svg>
-    </span>
-  );
+  return <img src={taporaLogo} alt="" width={size} height={size} aria-hidden="true"
+    className="inline-block shrink-0 rounded-[24%] object-contain" />;
 }
 
 const STAFF_WORKSPACE_LINKS = [
@@ -616,6 +592,182 @@ export function useResource<T>(path: string | null, token: string, revision = 0)
   return state?.key === key ? state : {};
 }
 
+const recoveryWorkspaces = {
+  Receipts: '/', Merchant: '/merchant/', Cashier: '/cashier/', Admin: '/admin/', Agent: '/agent/',
+} as const;
+type RecoveryWorkspace = keyof typeof recoveryWorkspaces;
+
+function recoveryWorkspace(value: unknown): RecoveryWorkspace {
+  return typeof value === 'string' && Object.hasOwn(recoveryWorkspaces, value)
+    ? value as RecoveryWorkspace : 'Receipts';
+}
+
+const recoveryStorageKey = 'tapora-password-recovery';
+const verifierKey = `${recoveryStorageKey}-code-verifier`;
+
+function readRecoveryVerifier() {
+  const stored = localStorage.getItem(verifierKey);
+  if (!stored) return null;
+  try {
+    const record = JSON.parse(stored) as { verifier?: unknown; workspace?: unknown } | null;
+    return typeof record?.verifier === 'string'
+      ? { verifier: record.verifier, workspace: recoveryWorkspace(record.workspace) } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function createRecoveryClient(config: PublicConfig, workspace: RecoveryWorkspace) {
+  const { createClient } = await import('@supabase/supabase-js');
+  const memory = new Map<string, string>();
+  return createClient(config.supabaseUrl, config.supabasePublishableKey, {
+    auth: {
+      flowType: 'pkce', detectSessionInUrl: false, autoRefreshToken: false, storageKey: recoveryStorageKey,
+      // Only the PKCE verifier and workspace survive opening the link in a new tab.
+      storage: {
+        getItem: (key) => key === verifierKey ? readRecoveryVerifier()?.verifier ?? null : memory.get(key) ?? null,
+        setItem: (key, value) => {
+          if (key === verifierKey) localStorage.setItem(key, JSON.stringify({ verifier: value, workspace }));
+          else memory.set(key, value);
+        },
+        removeItem: (key) => {
+          if (key === verifierKey) localStorage.removeItem(key);
+          else memory.delete(key);
+        },
+      },
+    },
+  });
+}
+
+function PasswordRecovery({ code }: { code: string | null }) {
+  const { t } = useI18n();
+  const started = useRef(false);
+  const [workspace, setWorkspace] = useState<RecoveryWorkspace>('Receipts');
+  const [state, setState] = useState<'checking' | 'mfa' | 'ready' | 'invalid'>(code ? 'checking' : 'invalid');
+  const [client, setClient] = useState<SupabaseClient>();
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [feedback, setFeedback] = useState<'mismatch' | 'weak' | 'saveFailed'>();
+  const [factorId, setFactorId] = useState<string>();
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaError, setMfaError] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void (async () => {
+      const verifier = readRecoveryVerifier();
+      if (verifier) setWorkspace(verifier.workspace);
+      if (!code || !/^[A-Za-z0-9_-]{16,512}$/.test(code) || !verifier) {
+        setState('invalid');
+        return;
+      }
+      const config = await request<PublicConfig>('/config');
+      const instance = await createRecoveryClient(config, verifier.workspace);
+      const { data, error } = await instance.auth.exchangeCodeForSession(code);
+      if (error || !data.session || !('redirectType' in data) || data.redirectType !== 'recovery') {
+        setState('invalid');
+        return;
+      }
+      const assurance = await instance.auth.mfa.getAuthenticatorAssuranceLevel(data.session.access_token);
+      if (assurance.error) throw assurance.error;
+      setClient(instance);
+      // GoTrue requires AAL2 to change the password of an MFA-enrolled account.
+      if (assurance.data.nextLevel === 'aal2' && assurance.data.currentLevel !== 'aal2') {
+        const factors = await instance.auth.mfa.listFactors();
+        if (factors.error) throw factors.error;
+        setFactorId(factors.data.totp.find((factor) => factor.status === 'verified')?.id);
+        setState('mfa');
+      } else {
+        setState('ready');
+      }
+    })().catch(() => setState('invalid'));
+  }, [code]);
+
+  async function verifyMfa(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!client || !factorId || busy || !/^\d{6}$/.test(mfaCode)) return;
+    setBusy(true);
+    setMfaError(false);
+    try {
+      const { error } = await client.auth.mfa.challengeAndVerify({ factorId, code: mfaCode });
+      if (error) throw error;
+      setMfaCode('');
+      setState('ready');
+    } catch {
+      setMfaError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!client || busy || state !== 'ready') return;
+    setFeedback(undefined);
+    if (password !== confirmation) return setFeedback('mismatch');
+    if (password.length < 8 || password.length > 128) return setFeedback('weak');
+    setBusy(true);
+    try {
+      const { error } = await client.auth.updateUser({ password });
+      if (error) {
+        if (error.status === 401 || error.code === 'session_not_found' || error.code === 'session_expired') {
+          setState('invalid');
+        } else {
+          setFeedback(error.code === 'weak_password' || error.code === 'same_password' ? 'weak' : 'saveFailed');
+        }
+        return;
+      }
+      // A recovery session is never used for workspace login, including administrator MFA.
+      await client.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      window.location.replace(recoveryWorkspaces[workspace]);
+    } catch {
+      setFeedback('saveFailed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Shell section={workspace}>
+    <section className="tapora-surface mx-auto max-w-md space-y-4 rounded-3xl p-6 sm:p-8">
+      <h1 className="text-xl font-bold">{t.auth.forgotTitle}</h1>
+      {state === 'checking' && <Notice>{t.connecting}</Notice>}
+      {state === 'invalid' && <Notice error>{t.auth.recoveryInvalid}</Notice>}
+      {state === 'mfa' && (factorId ? <form className="space-y-4" onSubmit={(event) => void verifyMfa(event)}>
+        <label className="block space-y-1 text-sm font-medium">
+          <span>{t.auth.recoveryMfa}</span>
+          <input className="tapora-input" value={mfaCode} onChange={(event) => setMfaCode(event.target.value)}
+            autoComplete="one-time-code" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" required />
+        </label>
+        {mfaError && <Notice error>{t.auth.recoveryMfaInvalid}</Notice>}
+        <button className="tapora-btn-primary w-full" type="submit" disabled={busy}>{t.auth.recoveryMfaVerify}</button>
+      </form> : <Notice error>{t.auth.recoveryMfaUnavailable}</Notice>)}
+      {state === 'ready' && <form className="space-y-4" onSubmit={(event) => void save(event)}>
+        <label className="block space-y-1 text-sm font-medium">
+          <span>{t.auth.recoveryPassword}</span>
+          <input className="tapora-input" type="password" autoComplete="new-password" minLength={8} maxLength={128}
+            value={password} onChange={(event) => setPassword(event.target.value)} required />
+        </label>
+        <label className="block space-y-1 text-sm font-medium">
+          <span>{t.auth.recoveryConfirm}</span>
+          <input className="tapora-input" type="password" autoComplete="new-password" minLength={8} maxLength={128}
+            value={confirmation} onChange={(event) => setConfirmation(event.target.value)} required />
+        </label>
+        {feedback && <Notice error>{{
+          mismatch: t.auth.recoveryMismatch, weak: t.auth.recoveryWeak, saveFailed: t.auth.recoverySaveFailed,
+        }[feedback]}</Notice>}
+        <button className="tapora-btn-primary w-full" type="submit" disabled={busy}>{busy ? t.loading : t.save}</button>
+      </form>}
+      <a className="tapora-btn-secondary w-full" href={recoveryWorkspaces[workspace]}>{t.auth.backToLogin}</a>
+    </section>
+  </Shell>;
+}
+
+export function PasswordRecoveryPage({ code }: { code: string | null }) {
+  return <AppProviders><PasswordRecovery code={code} /></AppProviders>;
+}
+
 type AuthMode = 'login' | 'register' | 'forgot';
 
 export function SignInCard({
@@ -624,14 +776,16 @@ export function SignInCard({
   hintEmail,
   section = 'Receipts',
   allowRegistration = section === 'Receipts',
-  recoveryPath = '/',
+  recoveryConfig,
+  registrationPath = '/',
 }: {
   client: SupabaseClient;
   subtitle?: string;
   hintEmail?: string;
   section?: string;
   allowRegistration?: boolean;
-  recoveryPath?: string;
+  recoveryConfig: PublicConfig;
+  registrationPath?: string;
 }) {
   const { t } = useI18n();
   const emailInputId = useId();
@@ -677,13 +831,14 @@ export function SignInCard({
     if (mode === 'forgot') {
       setBusy(true);
       try {
-        const reply = await client.auth.resetPasswordForEmail(trimmedEmail, {
-          redirectTo: new URL(recoveryPath, window.location.origin).href,
+        const recovery = await createRecoveryClient(recoveryConfig, recoveryWorkspace(section));
+        const reply = await recovery.auth.resetPasswordForEmail(trimmedEmail, {
+          redirectTo: new URL('/account/recovery', window.location.origin).href,
         });
         if (reply.error) {
-          setError(reply.error.message || t.signInUnavailable);
+          setError(t.signInUnavailable);
         } else {
-          setSuccess(t.auth.forgotSent);
+          setSuccess(`${t.auth.forgotSent} ${t.auth.recoveryBrowser}`);
         }
       } catch {
         setError(t.signInUnavailable);
@@ -704,7 +859,7 @@ export function SignInCard({
         const reply = await client.auth.signUp({
           email: trimmedEmail,
           password,
-          options: { emailRedirectTo: window.location.origin },
+          options: { emailRedirectTo: new URL(registrationPath, window.location.origin).href },
         });
         if (reply.error) {
           const msg = reply.error.message.toLowerCase();
@@ -973,6 +1128,8 @@ type AuthWorkspaceProps = {
   description: string;
   wide?: boolean;
   hintEmail?: string;
+  allowEmailRegistration?: boolean;
+  registrationPath?: string;
   renderSignIn?: (props: WorkspaceContext & { emailCard: ReactNode }) => ReactNode;
   unauthenticatedRender?: (props: { client: SupabaseClient; signInCard: ReactNode }) => ReactNode;
   children: (session: Session, context: WorkspaceContext) => ReactNode;
@@ -984,6 +1141,8 @@ function AuthWorkspaceInner({
   description,
   wide = false,
   hintEmail,
+  allowEmailRegistration,
+  registrationPath,
   renderSignIn,
   unauthenticatedRender,
   children,
@@ -992,11 +1151,12 @@ function AuthWorkspaceInner({
   const { client, session, config, error, signOut } = useSupabaseAuth(section);
   const isCustomer = section === 'Receipts';
   const context = client && config ? { client, config } : undefined;
-  const emailCard = client ? (
+  const emailCard = client && config ? (
     <SignInCard
       client={client} subtitle={description} hintEmail={hintEmail} section={section}
-      allowRegistration={isCustomer && !config?.telegram}
-      recoveryPath={isCustomer && config?.telegram ? '/account/recovery' : '/'}
+      allowRegistration={allowEmailRegistration ?? (isCustomer && !config?.telegram)}
+      registrationPath={registrationPath}
+      recoveryConfig={config}
     />
   ) : null;
   const signInCard = context && renderSignIn ? renderSignIn({ ...context, emailCard }) : emailCard;

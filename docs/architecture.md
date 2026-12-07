@@ -11,7 +11,7 @@ flowchart LR
     H --> D[(PostgreSQL)]
     H -->|Verify human identity| U[Supabase Auth]
     K[Cashier] -->|Issue handoff for selected sale| H
-    C[Customer] -->|Sign in and redeem handoff| H
+    C[Customer] -->|Connect and view as guest or save to wallet| H
     H -->|Private refresh event| C
 ```
 
@@ -28,4 +28,4 @@ flowchart LR
 
 The simulator leaves the fiscal POS workflow untouched. It never submits transactions to Soliq or takes payments. TAPORA copies carry a non-fiscal marker at the API, database and interface layers. An eventual adapter should capture finalized sales through an approved vendor mechanism and preserve the original fiscal identifiers and receipts. Confirm the integration contract with the vendor and relevant stakeholders before implementation.
 
-A static NFC tag may open the generic pairing page. Staff supply a separately verified, transaction-specific secret to the customer, who signs in before redeeming it. Hardware could carry the per-transaction link through a supported NFC mechanism. This release exercises issuance and redemption in software. Hardware compatibility, tag programming and checkout reliability require field testing.
+A static NFC tag opens the permanent terminal-specific URL. The customer enters the short-lived checkout code and shows a browser confirmation code to staff. The cashier verifies the exact handset and confirms it. The browser can then receive an itemized copy and PDF without signing in. The server serializes completion on the receipt row and binds the guest window to a cookie for that transaction. QR uses the same cashier confirmation and guest entitlement. Existing authenticated links remain supported for migration. [Retail contract](retail-pilot-api.md) · [Release and hardware checks](retail-pilot-release.md)

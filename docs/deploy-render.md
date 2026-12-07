@@ -1,5 +1,7 @@
 # Deploy TAPORA on Render
 
+For the final retail pilot migrations and controlled cutover, use the [retail pilot release runbook](retail-pilot-release.md).
+
 The Blueprint defines one Node web service with manual deployment, a database readiness check, and a graceful shutdown window. It uses the free web plan and declares no managed database or paid service. Use that configuration for synthetic staging. A live pilot needs an approved, continuously available host, an external PostgreSQL database, and a Supabase Auth project in an approved region. Keep one application process until rate limiting and Socket.IO distribution are shared between instances. [Render free-plan behavior](https://render.com/docs/free)
 
 ## Prepare Supabase PostgreSQL 17
@@ -70,6 +72,12 @@ After the migration and grants are in place, manually deploy the release commit.
 
 If `/livez` returns 200 and `/healthz` returns 503, look for the `readiness_failed` event on the build that includes readiness diagnostics. It records a fixed reason when the failure changes. The public endpoint continues returning only `{"status":"unavailable"}`. For connection, authentication or TLS failures, verify the runtime role, session pooler host and port, and the readable `/etc/secrets/supabase-ca.crt` secret file on the service. For version or permission failures, check `tapora."PilotReadiness"` and the runtime grants. Keep TLS verification and the readiness gate enabled.
 
+## Password recovery
+
+In Supabase **Authentication → URL Configuration**, set **Site URL** to the public Tapora origin and add the exact **Redirect URL** `https://tapora-pilot.onrender.com/account/recovery`. Keep any existing Telegram callback entries. In **Authentication → Email Templates → Reset Password**, use the standard `{{ .ConfirmationURL }}` link so Supabase verifies the one-time email token before redirecting to Tapora. [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls)
+
+Request a new email from the intended workspace after deploying this change. Open its link in the same browser profile that sent the request. Tapora uses a separate PKCE verifier for password recovery. It keeps the recovery session in memory and returns to the requesting workspace after saving. An account with enrolled TOTP must also verify its authenticator before changing its password. Sign in with the new password and complete MFA when accessing Super Admin. Earlier links and links opened in a different browser profile require a new request.
+
 ## Smoke test and operate
 
 Follow the [Telegram release procedure](telegram.md#approved-rollout-on-the-existing-service) before enabling the customer bot and OAuth integration. It uses the existing web service and PostgreSQL database.
@@ -86,7 +94,7 @@ curl --fail-with-body --silent --show-error "$APP_ORIGIN/api/v1/config"
 
 ### Production migration from GitHub Actions
 
-Run **TAPORA Production Migration (Controlled)** on `main`. The workflow pins PR #10 at `202bb4fcccc6c6a8e5636aad7f140ecda5349a0c` and verifies the checksums of all six migration files before using the protected migration credential. The `production` environment allows exactly the `main` branch. Keep the existing Render auto-deploy setting off.
+Run **TAPORA Production Migration (Controlled)** on `main`. The workflow uses the immutable candidate in its `RELEASE_SHA` pin and verifies the checksums of all six migration files before using the protected migration credential. The `production` environment allows exactly the `main` branch. Keep the existing Render auto-deploy setting off.
 
 1. Dispatch **status**. If GitHub pauses the job for a reviewer, approve the read-only job for `main`. Check that both TLS legs passed, the four baseline ledger entries and their checksums match, Prisma reports zero drift against the baseline, and the only pending migrations are `20261206000000_retail_handoffs` and `20261206010000_retail_onboarding`. [Migration workflow](https://github.com/polvonovmuhammadyoqub-code/tapora/actions/workflows/prod-migration.yml)
 2. Complete the [fresh encrypted backup and restore drill](backup-restore.md#fresh-recovery-point-before-the-retail-release), including the application and Auth data. Record the attestation in the protected `production` environment. Confirm the preceding **status** passed and review the confirmed restore evidence before approving a separate **apply** run. The job stops if it cannot confirm the reviewer rule or the fresh release-specific attestation.

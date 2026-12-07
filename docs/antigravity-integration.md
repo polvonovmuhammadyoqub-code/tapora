@@ -33,49 +33,21 @@ async function api(path: string, options: RequestInit = {}) {
 
 Use `GET /me` to discover the authenticated account, merchant memberships and role for navigation. The browser role is only a UI hint. On `401`, renew the session or show sign-in. On `429`, honor `Retry-After`. Keep access tokens, claim fragments and receipt values out of client logs and network analytics. Display private data only for the current session and clear cached views on sign-out or account change.
 
-## Record, pair and claim
+## Retail checkout and identity
 
-```ts
-// The cashier picks the authorized terminal. An agent persists this key before first send.
-const key = crypto.randomUUID();
-const sale = {
-  terminalId,
-  externalSaleId: `synthetic-${key}`,
-  occurredAt: new Date().toISOString(),
-  currency: 'UZS',
-  paymentMethod: 'CARD',
-  totalTiyin: 1300000,
-  items: [{ name: 'Synthetic bread', quantity: 2, unitPriceTiyin: 650000 }],
-};
+Use the [retail pilot contract](retail-pilot-api.md) for the cashier handoff, guest receipt, access policy, onboarding and admin schemas. The example happy path is:
 
-const recorded = await api('/receipts/ingest', {
-  method: 'POST',
-  headers: { 'Idempotency-Key': key },
-  body: JSON.stringify(sale),
-});
-const { receiptId } = await recorded.json();
+1. Ingest with the existing `Idempotency-Key`, then start a pairing for its exact `receiptId`.
+2. Open the QR fragment or permanent NFC route, connect with the sale code, and display the browser's confirmation code.
+3. Give staff a separate confirmation input and allow cancellation or retry. Poll customer status about once per second while connected.
+4. After confirmation, complete, then display the wallet receipt or read the guest receipt with `credentials: "same-origin"`. Guests can download before sign-in.
+5. For wallet sign-in, retain only the non-secret `/handoff/{id}/save` continuation. The HttpOnly cookie preserves the entitlement. Remove QR fragments immediately. Keep receipt data, checkout codes, auth headers and copy-to-clipboard links out of analytics and error reporting.
 
-const handoff = await api(`/staff/receipts/${receiptId}/handoff`, {
-  method: 'POST',
-  body: JSON.stringify({ channel: 'QR' }), // or NFC
-});
-const { url, qrImage, expiresAt } = await handoff.json();
-```
+Use the canonical HTTPS origin for the frontend, API, cookies and WebSockets. Keep the owner-only wallet fetch and `receipts:updated` behavior. Never cache or persist a guest receipt in a service worker or browser database.
 
-Show a QR only after issuance succeeds, and clear it when rotating to a new handoff or when the timestamp passes. For `/claim#t=...` and `/pair#t=...`, hold the token in memory and remove the fragment using `history.replaceState`. Avoid Supabase redirect flows on the handoff URL unless the frontend explicitly handles return to the handoff. A bare `/pair` requires the sale-specific NFC code or link. Accept pairing links only from the canonical origin and expected path. A refresh before submission requires reopening the original link. Render a new handoff only while displaying its exact sale.
+### Frontend edit boundary
 
-```ts
-// Customer has signed in, selected the channel and confirmed saving.
-const result = await api('/claims', {
-  method: 'POST',
-  body: JSON.stringify({ token, channel }),
-});
-const { receiptId: claimedId } = await result.json();
-const receipt = await (await api(`/customer/receipts/${claimedId}`)).json();
-const wallet = await (await api('/customer/receipts?page=1&limit=30')).json();
-```
-
-On `410`, first refresh the wallet in case the initial claim response was lost. The original owner can still read the receipt. Show an expired or already-used message if it is absent and have the cashier verify the sale. Never infer a claim from a static NFC tag. Use `receipts:updated` as an invalidation signal and re-fetch the wallet. Socket.IO requires an access token through its `auth` field and accepts WebSocket transport. Reconnect after session renewal or a server disconnect and re-fetch on reconnect. [Socket contract](api.md#errors-and-limits)
+Antigravity can edit presentation, copy, styles and component composition in `apps/*/src` and `packages/shared/src/theme.css`. Keep the public routes and behaviors in `GuestHandoff.tsx`, `PairingPanel.tsx`, `CashierInvitation.tsx`, `BusinessApplicationForm.tsx` and `PilotReview.tsx` wired to the existing operations. `packages/shared/src/index.ts` and `validation.ts`, the auth and transport portions of `packages/shared/src/ui.tsx`, `apps/agent/src/outbox.ts`, and `server/**` are coordinated changes. Preserve field names, permission checks, ID and money types, antifiscal language, and local storage isolation between workspaces. Follow the existing Uzbek, Russian and English locale selector.
 
 ## Reports, categories and downloads
 

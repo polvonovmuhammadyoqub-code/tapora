@@ -18,14 +18,23 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Read the immutable release pins
+        id: pins
+        run: |
+          set -euo pipefail
+          workflow=.github/workflows/prod-migration.yml
+          release=$(sed -nE 's/^  RELEASE_SHA: ([a-f0-9]{40})$/\1/p' "$workflow")
+          baseline=$(sed -nE 's/^  BASELINE_SHA: ([a-f0-9]{40})$/\1/p' "$workflow")
+          [[ "$release" =~ ^[a-f0-9]{40}$ && "$baseline" =~ ^[a-f0-9]{40}$ ]]
+          printf 'release=%s\nbaseline=%s\n' "$release" "$baseline" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: 202bb4fcccc6c6a8e5636aad7f140ecda5349a0c
+          ref: ${{ steps.pins.outputs.release }}
           path: release
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: 0c401c94b911da7a331cfff0efcc0a0530900f7d
+          ref: ${{ steps.pins.outputs.baseline }}
           path: baseline
           persist-credentials: false
           sparse-checkout: server/prisma
@@ -34,4 +43,6 @@ jobs:
           node-version-file: release/.nvmrc
       - name: Rehearse on disposable PostgreSQL 17.12
         working-directory: release
+        env:
+          RELEASE_SHA: ${{ steps.pins.outputs.release }}
         run: bash ../infra/postgres/rehearse-retail-release.sh

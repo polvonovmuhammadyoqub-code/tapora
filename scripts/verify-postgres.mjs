@@ -129,7 +129,10 @@ try {
   runtime.password = runtimePassword;
   run('npm', ['run', 'db:seed'], { env });
   run('npm', ['test'], { env: { ...env, TAPORA_TEST_RUNTIME_DATABASE_URL: runtime.href } });
-  const browserEnv = { ...env, DATABASE_URL: runtime.href, MIGRATION_DATABASE_URL: '', TAPORA_E2E_WEBKIT: '0' };
+  const browserEnv = {
+    ...env, DATABASE_URL: runtime.href, MIGRATION_DATABASE_URL: '', TAPORA_E2E_WEBKIT: '0',
+    TAPORA_RECOVERY_FIXTURE_DATABASE_URL: owner.href,
+  };
   const telegramEnv = { ...browserEnv, TAPORA_TEST_RUNTIME_DATABASE_URL: runtime.href, DATABASE_URL: owner.href };
   run('npm', ['run', 'test:e2e'], { env: browserEnv });
   run('npm', ['run', 'test:telegram-e2e'], { env: telegramEnv });

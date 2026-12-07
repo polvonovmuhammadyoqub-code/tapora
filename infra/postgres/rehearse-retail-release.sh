@@ -2,7 +2,7 @@
 set -euo pipefail
 control=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 release=$(git rev-parse HEAD)
-expected=202bb4fcccc6c6a8e5636aad7f140ecda5349a0c
+expected=$RELEASE_SHA
 [[ "$release" == "$expected" ]]
 sha256sum --check "$control/retail-migrations.sha256"
 bash -n "$control/production-migration.sh"
@@ -81,7 +81,7 @@ pg retail -c 'CREATE DATABASE retail_restore'
 docker exec -i "$root" pg_restore -U postgres -d retail_restore -w --no-owner --no-privileges \
   --exit-on-error --single-transaction < "$scratch/fixture.dump"
 pg retail_restore < "$control/verify-retail-backup.sql" > "$scratch/restore.txt"
-cmp "$scratch/source.txt" "$scratch/restore.txt"
+diff -u "$scratch/source.txt" "$scratch/restore.txt"
 grep -Fxq 'owned_receipts|1' "$scratch/restore.txt"
 grep -Fxq 'owned_receipts_without_auth_user|0' "$scratch/restore.txt"
 echo 'Synthetic pre-retail backup restored with identical Auth and application manifest.'

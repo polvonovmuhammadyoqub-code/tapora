@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type {
-  BranchRow, BusinessActivityRow, CashierRow, InventoryMovementRow, InventoryReason,
+  BranchRow, BusinessActivityRow, CashierInvitation, CashierRow, InventoryMovementRow, InventoryReason,
   InventoryStockRow, LoyaltyProgramConfig, MerchantOffer, MutationResult, Paged,
   ProductRow, RefundReason, RefundRow, StaffReceipt, TelegramDeliveryRow, TelegramSettings,
   TerminalInfo,
@@ -11,8 +11,8 @@ import {
   SettingsIcon, SparklesIcon, StoreIcon, TagIcon, TerminalIcon, TrashIcon, UsersIcon,
 } from '@tapora/shared/icons';
 import {
-  ApiPendingBanner, EmptyState, Notice, SimulatedBadge, SkeletonList, errorText, mutate,
-  todayTashkentDate, useResource,
+  ApiPendingBanner, CopyButton, EmptyState, Notice, SimulatedBadge, SkeletonList, errorText, mutate,
+  request, todayTashkentDate, useResource,
 } from '@tapora/shared/ui';
 
 /* 1. CATALOG & PRODUCTS CRUD */
@@ -151,13 +151,19 @@ export function BranchesCashiersSection({
   token: string;
   terminals: TerminalInfo[];
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const wording = {
+    uz: { invite: 'Kassirni taklif qilish', email: 'Tasdiqlangan elektron pochta', branch: 'Filialni tanlang' },
+    ru: { invite: 'Пригласить кассира', email: 'Подтверждённая электронная почта', branch: 'Выберите филиал' },
+    en: { invite: 'Invite cashier', email: 'Verified email address', branch: 'Select a branch' },
+  }[lang];
   const [rev, setRev] = useState(0);
   const { data: branches, error: branchErr } = useResource<Paged<BranchRow>>(`/business/${merchantId}/branches?page=1&limit=99`, token, rev);
   const { data: cashiers, error: cashierErr } = useResource<Paged<CashierRow>>(`/business/${merchantId}/cashiers?page=1&limit=99`, token, rev);
 
   const [branchName, setBranchName] = useState('');
-  const [cashierUserId, setCashierUserId] = useState('');
+  const [cashierEmail, setCashierEmail] = useState('');
+  const [invitation, setInvitation] = useState<CashierInvitation>();
   const [cashierStoreId, setCashierStoreId] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -194,22 +200,17 @@ export function BranchesCashiersSection({
     }
   }
 
-  async function assignCashier(e: FormEvent) {
-    e.preventDefault();
-    if (!cashierUserId.trim()) return;
+  async function inviteCashier(event: FormEvent) {
+    event.preventDefault();
+    if (!cashierEmail.trim() || !cashierStoreId) return;
     setBusy(true);
     setErr('');
-    setMsg('');
+    setInvitation(undefined);
     try {
-      await mutate<MutationResult>(
-        `/business/${merchantId}/cashiers/${cashierUserId.trim().toLowerCase()}`,
-        token,
-        'PUT',
-        { storeId: cashierStoreId || null },
-      );
-      setCashierUserId('');
-      setRev((v) => v + 1);
-      setMsg(t.save);
+      setInvitation(await request<CashierInvitation>(`/business/${merchantId}/cashier-invitations`, token, {
+        method: 'POST', body: JSON.stringify({ email: cashierEmail, storeId: cashierStoreId }),
+      }));
+      setCashierEmail('');
     } catch (failure) {
       setErr(errorText(failure));
     } finally {
@@ -298,25 +299,32 @@ export function BranchesCashiersSection({
           <UsersIcon size={18} className="text-[var(--emerald)] dark:text-[var(--mint)]" />
           <h2 className="text-lg font-bold">{t.merchant.cashiersTitle}</h2>
         </div>
-        <form onSubmit={(e) => void assignCashier(e)} className="grid gap-3 sm:grid-cols-[1.5fr_1fr_auto]">
+        <form onSubmit={(e) => void inviteCashier(e)} className="grid gap-3 sm:grid-cols-[1.5fr_1fr_auto]">
           <input
             className="tapora-input font-mono text-xs"
-            value={cashierUserId}
-            onChange={(e) => setCashierUserId(e.target.value)}
-            placeholder={t.merchant.cashierUuidPlaceholder}
+            type="email"
+            aria-label={wording.email}
+            value={cashierEmail}
+            onChange={(e) => setCashierEmail(e.target.value)}
+            placeholder={wording.email}
             required
           />
-          <select className="tapora-input" value={cashierStoreId} onChange={(e) => setCashierStoreId(e.target.value)}>
-            <option value="">{t.merchant.allActiveBranches}</option>
+          <select className="tapora-input" aria-label={wording.branch} required value={cashierStoreId} onChange={(e) => setCashierStoreId(e.target.value)}>
+            <option value="">{wording.branch}</option>
             {(branches?.items ?? []).filter((b) => b.active).map((b) => (
               <option key={b.id} value={b.id}>{b.name}</option>
             ))}
           </select>
           <button type="submit" disabled={busy} className="tapora-btn-primary text-xs">
             <CheckIcon size={15} />
-            <span>{t.merchant.assignBtn}</span>
+            <span>{wording.invite}</span>
           </button>
         </form>
+        {invitation && <div className="flex flex-wrap items-center gap-2">
+          <input className="tapora-input min-w-0 flex-1 font-mono text-xs" readOnly value={invitation.url}
+            aria-label={wording.invite} onFocus={(event) => event.currentTarget.select()} />
+          <CopyButton value={invitation.url} />
+        </div>}
         {cashierErr && <Notice error>{cashierErr}</Notice>}
         <ul className="divide-y divide-[var(--border-color)] text-xs">
           {(cashiers?.items ?? []).map((c) => {

@@ -12,6 +12,7 @@ export class ApiError extends Error {
 
 export type Human = {
   type: 'USER'; id: string; telegramSession?: boolean; passwordAt?: number; verifiedEmail?: boolean;
+  email?: string; aal2?: boolean;
 };
 export type Actor = Human | { type: 'TERMINAL'; id: string; credentialHash: string };
 export const managers: StaffRole[] = ['OWNER', 'MANAGER'];
@@ -42,10 +43,14 @@ export function createAuth(config: Config, db: PrismaClient) {
         throw new ApiError(401, 'UNAUTHENTICATED', 'Use a valid access token.');
       }
       const factors = authFactors(data.user, token);
+      const user = await db.user.findUnique({ where: { id: data.user.id }, select: { suspendedAt: true } });
+      if (user?.suspendedAt) throw new ApiError(403, 'ACCOUNT_SUSPENDED', 'This Tapora account is suspended.');
       const telegramSession = await authorizeTelegramSession(db, data.user.id, factors, config.TELEGRAM_AUTH_ENABLED);
       return {
         type: 'USER', id: data.user.id, telegramSession,
         passwordAt: factors.passwordAt, verifiedEmail: factors.verifiedEmail,
+        email: factors.verifiedEmail ? data.user.email?.toLowerCase() : undefined,
+        aal2: factors.aal2,
       };
     } finally {
       verifications--;
@@ -58,7 +63,7 @@ export function createAuth(config: Config, db: PrismaClient) {
     if (allowTerminal && /^tpr_[A-Za-z0-9_-]{43}$/.test(token)) {
       const credentialHash = digest(token);
       const terminal = await db.terminal.findUnique({
-        where: { credentialHash, active: true, store: { active: true } },
+        where: { credentialHash, active: true, store: { active: true, merchant: { suspendedAt: null } } },
         select: { id: true },
       });
       if (!terminal) throw new ApiError(401, 'UNAUTHENTICATED', 'Use an active terminal credential.');
@@ -75,11 +80,14 @@ export async function requireRole(
 ) {
   const membership = lock
     ? (await db.$queryRaw<Array<{ role: StaffRole }>>`
-        SELECT role FROM "tapora"."StaffMembership"
-        WHERE "userId" = ${userId}::uuid AND "merchantId" = ${merchantId}::uuid FOR SHARE
+        SELECT ms.role FROM "tapora"."StaffMembership" ms
+        JOIN "tapora"."Merchant" m ON m.id = ms."merchantId"
+        JOIN "tapora"."User" u ON u.id = ms."userId"
+        WHERE ms."userId" = ${userId}::uuid AND ms."merchantId" = ${merchantId}::uuid
+          AND m."suspendedAt" IS NULL AND u."suspendedAt" IS NULL FOR SHARE OF ms, m, u
       `)[0]
     : await db.staffMembership.findUnique({
-      where: { userId_merchantId: { userId, merchantId } },
+      where: { userId_merchantId: { userId, merchantId }, merchant: { suspendedAt: null }, user: { suspendedAt: null } },
       select: { role: true },
     });
   if (!membership) throw new ApiError(404, 'NOT_FOUND', 'Resource not found.');

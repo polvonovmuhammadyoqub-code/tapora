@@ -10,7 +10,7 @@ import type { Config } from '../config.js';
 import type { PrismaClient, TelegramCustomer } from '../generated/prisma/client.js';
 import { ApiError } from '../security.js';
 import type { createTelegramAuth } from './auth.js';
-import { equalSecret, isPrivileged } from './identity.js';
+import { equalSecret, isTelegramRestricted } from './identity.js';
 import type { ReceiptLinks } from './links.js';
 import { botCopy, cash, saleDate, tashkentDay } from './locale.js';
 import { assignedChat } from './notices.js';
@@ -85,7 +85,7 @@ export function telegramWebhook(
     }
 
     const userId = account?.userId;
-    if (!account || !userId || await isPrivileged(db, userId)) {
+    if (!account || !userId || await isTelegramRestricted(db, userId)) {
       await bot.message(chatId, copy.connect, [[{ text: copy.tapora, url: origin }]]);
       return;
     }

@@ -29,6 +29,8 @@ enum AuditAction {
 model User {
   id                String            @id @db.Uuid
   isAdmin           Boolean           @default(false)
+  suspendedAt       DateTime?         @db.Timestamptz(3)
+  businessApplication BusinessApplication?
   createdAt         DateTime          @default(now()) @db.Timestamptz(3)
   memberships       StaffMembership[]
   receipts          Receipt[]
@@ -40,6 +42,9 @@ model User {
 model Merchant {
   id                 String             @id @default(uuid()) @db.Uuid
   name               String             @db.VarChar(120)
+  stir               String?            @unique @db.Char(9)
+  suspendedAt        DateTime?          @db.Timestamptz(3)
+  application        BusinessApplication?
   stores             Store[]
   memberships        StaffMembership[]
   receipts           Receipt[]
@@ -61,6 +66,7 @@ model Store {
   active     Boolean           @default(true)
   cashiers   StaffMembership[]
   stock      InventoryStock[]
+  staffInvitations StaffInvitation[]
 
   @@unique([merchantId, id])
 }
@@ -72,6 +78,7 @@ model Terminal {
   name           String    @db.VarChar(120)
   active         Boolean   @default(true)
   credentialHash String?   @unique @db.Char(64)
+  publicId       String    @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   store          Store     @relation(fields: [merchantId, storeId], references: [merchantId, id])
   receipts       Receipt[]
 
@@ -90,6 +97,47 @@ model StaffMembership {
 
   @@id([userId, merchantId])
   @@index([merchantId])
+}
+
+enum ApplicationState {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+model BusinessApplication {
+  id           String           @id @default(uuid()) @db.Uuid
+  userId       String           @unique @db.Uuid
+  merchantId   String?          @unique @db.Uuid
+  fullName     String           @db.VarChar(120)
+  phone        String           @db.VarChar(30)
+  businessName String           @db.VarChar(120)
+  stir         String           @db.Char(9)
+  details      String           @db.VarChar(1200)
+  branchName   String           @db.VarChar(120)
+  state        ApplicationState @default(PENDING)
+  createdAt    DateTime         @default(now()) @db.Timestamptz(3)
+  reviewedAt   DateTime?        @db.Timestamptz(3)
+  user         User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  merchant     Merchant?        @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+
+  @@index([state, createdAt])
+}
+
+model StaffInvitation {
+  id         String    @id @default(uuid()) @db.Uuid
+  merchantId String    @db.Uuid
+  storeId    String    @db.Uuid
+  email      String    @db.VarChar(254)
+  digest     String    @unique @db.Char(64)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  acceptedById String? @db.Uuid
+  revokedAt  DateTime? @db.Timestamptz(3)
+  store      Store     @relation(fields: [merchantId, storeId], references: [merchantId, id], onDelete: Restrict)
+
+  @@index([merchantId, storeId, email])
 }
 
 model Receipt {
@@ -111,6 +159,7 @@ model Receipt {
   claimedBy      User?            @relation(fields: [claimedById], references: [id], onDelete: Restrict)
   items          ReceiptItem[]
   claimTokens    ClaimToken[]
+  handoffSessions HandoffSession[]
   paymentMethod  PaymentMethod    @default(UNKNOWN)
   cashierId      String?          @db.Uuid
   cashier        User?            @relation("ReceiptCashier", fields: [cashierId], references: [id], onDelete: Restrict)
@@ -162,6 +211,32 @@ model ClaimToken {
   receipt    Receipt      @relation(fields: [receiptId], references: [id])
 
   @@index([receiptId])
+}
+
+model HandoffSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  receiptId   String    @db.Uuid
+  codeDigest  String    @unique @db.Char(64)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  receipt     Receipt   @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  connections HandoffConnection[]
+
+  @@index([receiptId])
+}
+
+model HandoffConnection {
+  id          String    @id @default(uuid()) @db.Uuid
+  sessionId   String    @db.Uuid
+  proofDigest String    @unique @db.Char(64)
+  checkCode   String    @db.Char(8)
+  approvedAt  DateTime? @db.Timestamptz(3)
+  guestUntil  DateTime? @db.Timestamptz(3)
+  savedAt     DateTime? @db.Timestamptz(3)
+  session     HandoffSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, checkCode])
 }
 
 model AuditLog {

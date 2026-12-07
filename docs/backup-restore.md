@@ -113,3 +113,39 @@ Use an approved private operator host, PostgreSQL 17 clients, and an isolated Po
 
 5. Require a matching manifest, the four expected checksums, all restored and validated foreign keys, and zero unexplained identity or receipt-integrity discrepancies. Verify that the matching isolated Auth server can resolve existing user UUIDs and authenticate an approved disposable identity. A database-only restore does not restore Supabase provider settings, signing keys, mail settings or secrets. Record their recovery location separately without copying values into the manifest. Record the restore outcome, trusted archive location, timestamp, encrypted archive SHA-256 and reviewer in the private release record. Compare or report aggregates only. Remove temporary plaintext and destroy the isolated production-data rehearsal after verification.
 6. Only after those checks pass, enter a GitHub **production** environment variable named `TAPORA_RETAIL_VERIFIED_BACKUP`. Its value is `<pinned-release-sha>|<UTC-backup-time>|<encrypted-archive-sha256>` with UTC time formatted `YYYY-MM-DDTHH:MM:SSZ`. The protected apply job evaluates the attestation after GitHub approval and accepts a backup taken within the previous 24 hours. The reviewer checks the actual private restore evidence before approving. The variable records that verification and does not contain credentials or the backup itself.
+
+## Windows retail backup and restore
+
+Schedule an approved operator window with the backup and release reviewers. This procedure reads the hosted Tapora database and rehearses recovery in a temporary, network-isolated Docker Desktop Linux database. Run it privately in PowerShell 7.4 or newer with transcription and tracing disabled. Use the installed PostgreSQL 17.12 tools, age, Docker Desktop Linux engine, supabase/gotrue:v2.199.0 and postgres:17.12. Keep the scratch path on a local BitLocker-encrypted volume outside sync folders. Restrict access to both backup and scratch parent directories. The script creates a private ACL for the working scratch directory. Allow enough Docker Desktop RAM for the restored database and PostgreSQL indexes. Docker's temporary data directory uses RAM-backed storage.
+
+Use the approved backup login with read access to every row in both schemas. The default is the project's previously approved postgres pooler login. To use another approved dedicated backup login, pass BackupUser with its project-qualified pooler username. Supply the password through the private prompt. Have the UUID and current credentials of one previously approved, confirmed disposable email account that is present at backup time and has no privileges or enrolled MFA. The test uses only this identity and only the isolated instance. Arrange approval separately if no such identity exists.
+
+Reuse the approved age key or, if needed, use age-keygen with its output file set to a restricted path in approved encrypted key storage. Keep the private age identity separate from the archive. Provide only its public age recipient on the command line. Independently confirm that OAuth, Auth signing, mail and provider recovery settings are retrievable from their existing separate secret stores. This archive covers Auth database records.
+
+Run the following in a new directory so local changes are preserved. Read the exact 40-character RELEASE_SHA in the reviewed production workflow. The release and workflow pin are kept in separate commits.
+
+```powershell
+git -c core.autocrlf=false clone --branch release/retail-pilot-rc https://github.com/polvonovmuhammadyoqub-code/tapora.git tapora-retail-rc
+if ($LASTEXITCODE -ne 0) { throw 'Could not clone the reviewed Tapora release.' }
+Set-Location tapora-retail-rc
+$release = Read-Host 'Exact reviewed RELEASE_SHA'
+if ($release -cnotmatch '^[a-f0-9]{40}$') { throw 'Expected the reviewed 40-character SHA.' }
+git -c core.autocrlf=false switch --detach $release
+if ($LASTEXITCODE -ne 0) { throw 'Could not check out the pinned release.' }
+
+$backup = @{
+    ReleaseSha       = $release
+    PostgresBin      = Read-Host 'Full path to the PostgreSQL 17.12 bin directory'
+    SupabaseCa       = Read-Host 'Full path to the reviewed Supabase CA certificate'
+    ArchiveDirectory = Read-Host 'Approved private encrypted backup directory'
+    ScratchDirectory = Read-Host 'Approved local encrypted scratch directory'
+    AgeRecipient     = Read-Host 'Public age recipient'
+    AgeIdentityFile  = Read-Host 'Path to the separate private age identity file'
+    DisposableAuthId = Read-Host 'Approved disposable Auth account UUID'
+}
+.\infra\postgres\backup-retail-windows.ps1 @backup
+```
+
+The script imports the same exported read-only snapshot into the source manifest query and pg_dump. It streams the dump into age, re-reads and checks the encrypted file, decrypts that file and restores it into a fresh PostgreSQL container without a network or published port. It compares the complete verification manifests for all table counts, constraints, indexes, migration history and business-integrity checks. GoTrue then runs on the restored database within the same isolated loopback network and signs in the disposable identity. Verify that the restored UUID matches on login and session lookup. Confirm the encrypted archive and separate key custody and Auth provider recovery material at the final sign-off prompt. The operator records reviewer, duration and trusted archive location in the private release record. Copy only the emitted attestation value to the production environment variable.
+
+If a stage fails, leave the variable unset and keep any complete encrypted archive. To diagnose locally, use the failing stage and PostgreSQL/GoTrue status in the private operator window. Avoid copying logs from a production-data restore into chat or GitHub. If the scope needs additional hosted extensions or roles, confirm the dependencies from the archive and use approved isolated equivalents or the supported Supabase recovery procedure above. Attest only after the complete source/restored comparison and disposable login pass. On an interrupted run, remove only its uniquely named tapora-restore containers and newly created private scratch directory. Deleting plaintext on the encrypted volume handles the temporary files without requiring raw disk overwrites. Restore and verify again with a fresh snapshot if the 24-hour attestation window expires.

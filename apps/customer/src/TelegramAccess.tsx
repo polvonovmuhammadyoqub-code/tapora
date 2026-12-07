@@ -23,7 +23,6 @@ const copies = {
     recovery: 'Telegram orqali ochilgan hisobni tiklash uchun o‘sha Telegram hisobingizga kirishni tiklang.',
     preferences: 'Bildirishnomalar', language: 'Bot tili', save: 'Saqlash', saved: 'Sozlamalar saqlandi.',
     receipt: 'Telegram chek havolasi', invalidReceipt: 'Chek havolasi eskirgan yoki bu hisobga tegishli emas. Botdan yangi havola oling.',
-    recover: 'Parolni tiklash', newPassword: 'Yangi parol',
     labels: ['Yangi cheklar', 'Pul qaytarilishi', 'Kafolat muddati', 'To‘langan cashback', 'Yangiliklar', 'Aksiyalar', 'Sinov xabarlari'],
   },
   ru: {
@@ -41,7 +40,6 @@ const copies = {
     recovery: 'Для восстановления аккаунта Tapora верните доступ к тому же аккаунту Telegram.',
     preferences: 'Уведомления', language: 'Язык бота', save: 'Сохранить', saved: 'Настройки сохранены.',
     receipt: 'Ссылка на чек из Telegram', invalidReceipt: 'Ссылка истекла или принадлежит другому аккаунту. Получите новую ссылку у бота.',
-    recover: 'Восстановление пароля', newPassword: 'Новый пароль',
     labels: ['Новые чеки', 'Возвраты', 'Окончание гарантии', 'Выплаченный кешбэк', 'Новости', 'Акции', 'Тестовые сообщения'],
   },
   en: {
@@ -58,13 +56,12 @@ const copies = {
     recovery: 'Restore access to the same Telegram account to recover a Telegram-only Tapora account.',
     preferences: 'Notifications', language: 'Bot language', save: 'Save', saved: 'Settings saved.',
     receipt: 'Telegram receipt link', invalidReceipt: 'The link expired or belongs to another account. Ask the bot for a fresh link.',
-    recover: 'Reset password', newPassword: 'New password',
     labels: ['New receipts', 'Refunds', 'Warranty reminders', 'Settled cashback', 'Updates', 'Promotions', 'Test messages'],
   },
 };
 const useCopy = () => copies[useI18n().lang];
 const continuationKey = 'tapora-telegram-continuation';
-const destination = /^(?:\/|\/claim|\/pair|\/telegram\/receipt|\/receipt\/[a-f0-9-]{36})$/i;
+const destination = /^(?:\/|\/claim|\/pair|\/telegram\/receipt|\/receipt\/[a-f0-9-]{36}|\/handoff\/[a-f0-9-]{36}\/save)$/i;
 const validSecret = /^[A-Za-z0-9_-]{43,350}$/;
 type Continuation = { path: string; fragment: string; expiresAt: number; profile: boolean };
 
@@ -247,58 +244,26 @@ export function TelegramAuthorizePage() {
   </Shell>;
 }
 
-export function TelegramCallbackPage({ code, recovery }: { code: string | null; recovery: boolean }) {
+export function TelegramCallbackPage({ code }: { code: string | null }) {
   const copy = useCopy();
   const { client, error } = useSupabaseAuth('Receipts');
   const exchanged = useRef(false);
   const [failure, setFailure] = useState(false);
-  const [canReset, setCanReset] = useState(false);
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!client || !code || exchanged.current) return;
     exchanged.current = true;
     void client.auth.exchangeCodeForSession(code).then(async (result) => {
       if (result.error || !result.data.session) throw new Error();
-      if (recovery) {
-        if (!('redirectType' in result.data) || result.data.redirectType !== 'recovery') throw new Error();
-        setCanReset(true);
-      } else {
-        await request('/me', result.data.session.access_token);
-        window.location.replace(continuationPath());
-      }
+      await request('/me', result.data.session.access_token);
+      window.location.replace(continuationPath());
     }).catch(() => setFailure(true));
-  }, [client, code, recovery]);
-
-  async function reset(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!client || busy || !canReset) return;
-    setBusy(true);
-    setFailure(false);
-    try {
-      const outcome = await client.auth.updateUser({ password });
-      if (outcome.error) throw outcome.error;
-      await client.auth.signOut({ scope: 'local' });
-      window.location.replace('/');
-    } catch {
-      setFailure(true);
-      setBusy(false);
-    }
-  }
+  }, [client, code]);
 
   return <Shell section="Receipts">
     <div className="mx-auto flex w-full max-w-md justify-center">
-      <TelegramCard title={recovery ? copy.recover : copy.title}>
-        {canReset && <form className="space-y-3" onSubmit={(event) => void reset(event)}>
-          <label className="block space-y-1 text-sm font-medium">
-            <span>{copy.newPassword}</span>
-            <input className="tapora-input" type="password" autoComplete="new-password" minLength={8} maxLength={128}
-              value={password} onChange={(event) => setPassword(event.target.value)} required />
-          </label>
-          <button className="tapora-btn-primary w-full" type="submit" disabled={busy}>{copy.save}</button>
-        </form>}
-        {error || failure || !code ? <Notice error>{copy.unavailable}</Notice> : !canReset && <Notice>{copy.starting}</Notice>}
+      <TelegramCard title={copy.title}>
+        {error || failure || !code ? <Notice error>{copy.unavailable}</Notice> : <Notice>{copy.starting}</Notice>}
         <a className="tapora-btn-secondary w-full" href="/">{copy.return}</a>
       </TelegramCard>
     </div>
