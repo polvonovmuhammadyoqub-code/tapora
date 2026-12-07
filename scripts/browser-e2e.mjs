@@ -172,7 +172,7 @@ async function recoveryFlows(browser, device) {
           assert.equal(await adminStatus(), 403);
           await label(reset, 'Authenticator code').fill(identity.authenticatorCode());
           await button(reset, 'Verify').click();
-          await button(reset, 'Business').click();
+          await button(reset, 'Merchant').click();
           await visible(reset.getByRole('heading', { name: 'Business applications' }));
           assert.equal(await adminStatus(), 200);
         }
