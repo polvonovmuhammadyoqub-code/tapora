@@ -103,9 +103,17 @@ async function recoveryFlows(browser, device) {
     { encoding: 'utf8', timeout: 10_000 });
     assert.equal(aged.status, 0, 'Could not age the disposable local recovery link.');
     assert.match(aged.stdout, /UPDATE 1/);
-    await requester.goto(expiredLink);
-    await visible(requester.getByText(invalid, { exact: false }));
+    const provider = await fetch(expiredLink, { redirect: 'manual', signal: AbortSignal.timeout(5_000) });
+    assert.equal(provider.status, 303, 'GoTrue must redirect an expired email link.');
+    const location = new URL(provider.headers.get('location'), expiredLink);
+    assert.equal(location.origin, origin, 'GoTrue returned an unexpected recovery origin.');
+    assert.equal(location.pathname, '/account/recovery', 'GoTrue did not return the canonical callback.');
+    const error = location.searchParams.get('error_code') ?? new URLSearchParams(location.hash.slice(1)).get('error_code');
+    assert.equal(error, 'otp_expired', 'GoTrue must reject the deliberately aged email link.');
+    await requester.goto(location.href);
     assert.equal(new URL(requester.url()).pathname, '/account/recovery');
+    await ensureEnglish(requester);
+    await visible(requester.getByText(invalid, { exact: false }));
     assert.equal(new URL(requester.url()).search, '');
     assert.equal(await label(requester, 'New password').count(), 0);
     await requester.goto(origin + '/account/recovery?code=invalid');
@@ -123,7 +131,9 @@ async function recoveryFlows(browser, device) {
         const requester = await context.newPage();
         const link = await requestRecovery(requester, workspace, identity.email, new Set());
         const reset = await context.newPage();
-        await reset.goto(link);
+        const callback = await reset.goto(link);
+        assert.equal(callback?.status(), 200, 'The recovery callback should serve the customer app.');
+        assert.equal(new URL(reset.url()).pathname, '/account/recovery');
         await ensureEnglish(reset);
         if (admin) {
           const factor = label(reset, 'Authenticator code');
@@ -165,6 +175,8 @@ async function recoveryFlows(browser, device) {
           assert.equal(await adminStatus(), 200);
         }
         await requester.goto(link);
+        assert.equal(new URL(requester.url()).pathname, '/account/recovery');
+        await ensureEnglish(requester);
         await visible(requester.getByText(invalid, { exact: false }));
         assert.equal(await label(requester, 'New password').count(), 0);
         console.log(`PASS ${browser.browserType().name()} password recovery for ${workspace}${admin ? ' with TOTP and post-login MFA enforcement' : ''}`);
