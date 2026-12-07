@@ -23,7 +23,7 @@ BEGIN
   END IF;
 
   IF (SELECT version FROM tapora."PilotReadiness") IS DISTINCT FROM
-       '20261204000000_telegram_auth_notifications' OR
+       '20261206010000_retail_onboarding' OR
      NOT has_table_privilege('tapora_runtime','tapora."PilotReadiness"','SELECT') OR
      NOT has_table_privilege('tapora_runtime','tapora."Receipt"','SELECT') OR
      NOT has_table_privilege('tapora_runtime','tapora."TelegramNotice"','INSERT') OR
