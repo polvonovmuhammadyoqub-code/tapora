@@ -48,7 +48,7 @@ async function recoveryEmail(email, seen) {
     const response = await fetch(search, { signal: AbortSignal.timeout(2_000) });
     assert.ok(response.ok, 'The local Mailpit search failed.');
     const { messages } = await response.json();
-    const latest = messages.find(({ ID }) => !seen.has(ID));
+    const latest = (messages ?? []).find(({ ID }) => !seen.has(ID));
     if (latest) {
       seen.add(latest.ID);
       const message = await fetch(new URL('/api/v1/message/' + encodeURIComponent(latest.ID), mailOrigin),
@@ -59,6 +59,7 @@ async function recoveryEmail(email, seen) {
       assert.ok(href, 'The local reset email did not contain a recovery link.');
       const verify = new URL(href);
       assert.equal(verify.origin, new URL(process.env.SUPABASE_URL).origin);
+      assert.equal(verify.pathname, '/auth/v1/verify');
       assert.equal(verify.searchParams.get('type'), 'recovery');
       assert.equal(verify.searchParams.get('redirect_to'), origin + '/account/recovery');
       return verify.href;
