@@ -43,7 +43,18 @@ SELECT 'index|' || schemaname || '.' || indexname, indexdef
   FROM pg_indexes WHERE schemaname IN ('auth', 'tapora')
  ORDER BY schemaname, indexname;
 SELECT 'constraint|' || n.nspname || '.' || c.relname || '.' || k.conname,
-       k.convalidated::text || '|' || pg_get_constraintdef(k.oid)
+       k.convalidated::text || '|' ||
+       CASE
+         -- PostgreSQL 17 redistributes this exact text-array cast when replaying the dump.
+         WHEN n.nspname = 'tapora' AND c.relname = 'AuditLog' AND k.conname = 'audit_actor_type'
+           AND pg_get_constraintdef(k.oid) IN (
+             $ddl$CHECK ((("actorType")::text = ANY ((ARRAY['USER'::character varying, 'TERMINAL'::character varying])::text[])))$ddl$,
+             $ddl$CHECK ((("actorType")::text = ANY (ARRAY[('USER'::character varying)::text, ('TERMINAL'::character varying)::text])))$ddl$
+           )
+           THEN $ddl$CHECK ("actorType"::text = ANY (ARRAY['USER'::text, 'TERMINAL'::text]))$ddl$
+         -- Pretty rendering flattens equivalent AND/OR groups while preserving operator precedence.
+         ELSE pg_get_constraintdef(k.oid, true)
+       END
   FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
   JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE k.contype <> 'f' AND n.nspname IN ('tapora', 'auth')

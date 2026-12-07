@@ -290,7 +290,7 @@ try {
     $pgContainer = "tapora-restore-pg-$suffix"
     $authContainer = "tapora-restore-auth-$suffix"
     $localPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-    $commandArgs = @('run', '-d', '--pull=never', '--name', $pgContainer, '--network', 'none',
+    $commandArgs = @('run', '-d', '--pull=never', '--log-driver', 'none', '--name', $pgContainer, '--network', 'none',
         '--tmpfs', "/var/lib/postgresql/data:rw,nosuid,nodev,size=$RestoreMemory", '-e', 'POSTGRES_PASSWORD', 'postgres:17.12')
     [void] (Invoke-LocalTool 'docker' $commandArgs -Environment @{ POSTGRES_PASSWORD = $localPassword })
     Wait-Container @('exec', $pgContainer, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'postgres') 'PostgreSQL'
@@ -323,7 +323,7 @@ SELECT count(*) FROM auth.users u WHERE u.id = '$id'::uuid AND u.email_confirmed
         GOTRUE_JWT_SECRET = $jwt; GOTRUE_JWT_AUD = 'authenticated'; GOTRUE_JWT_ADMIN_ROLES = 'service_role'
         GOTRUE_DISABLE_SIGNUP = 'true'; GOTRUE_EXTERNAL_EMAIL_ENABLED = 'true'
     }
-    $options = @('run', '-d', '--pull=never', '--name', $authContainer, '--tmpfs', '/tmp:rw,nosuid,nodev,noexec', '--network', "container:$pgContainer")
+    $options = @('run', '-d', '--pull=never', '--log-driver', 'none', '--name', $authContainer, '--tmpfs', '/tmp:rw,nosuid,nodev,noexec', '--network', "container:$pgContainer")
     foreach ($key in $authEnv.Keys) { $options += '-e', $key }
     [void] (Invoke-LocalTool 'docker' ($options + 'supabase/gotrue:v2.199.0') -Environment $authEnv)
     Wait-Container @('exec', $authContainer, 'wget', '-q', '--spider', 'http://127.0.0.1:9999/health') 'GoTrue'
