@@ -8,6 +8,7 @@ import {
   type ReceiptDetail, type StaffReceipt, type TerminalInfo,
 } from '@tapora/shared';
 import { io, type Socket } from 'socket.io-client';
+import { testAdmin } from './admin-auth.js';
 import { localApp } from './local-app.js';
 import { readConfig } from '../src/config.js';
 import { digest } from '../src/security.js';
@@ -34,6 +35,11 @@ before(async () => {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
   for (const account of people) {
+    if (account === 'admin') {
+      const admin = await testAdmin(config, db, demoPassword);
+      tokens.set(account, admin.mfaToken);
+      continue;
+    }
     const { data, error } = await auth.auth.signInWithPassword({
       email: `${account}@tapora.test`, password: demoPassword,
     });

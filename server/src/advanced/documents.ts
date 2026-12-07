@@ -73,18 +73,25 @@ export function reportPdf(report: AnalyticsReport) {
   });
 }
 
-export function receiptPdf(receipt: ReceiptDetail) {
-  return pdf('TAPORA digital receipt', (doc) => {
-    doc.text('Non-fiscal copy. Keep the original fiscal receipt from the merchant.').moveDown();
-    const occurred = new Intl.DateTimeFormat('en-GB', {
+const receiptCopy = {
+  en: ['TAPORA digital receipt', 'Non-fiscal copy. Keep the original fiscal receipt from the merchant.', 'Receipt', 'Total', 'en-GB'],
+  uz: ['TAPORA raqamli cheki', 'Nofiskal nusxa. Savdo nuqtasi bergan asl fiskal chekni saqlang.', 'Chek', 'Jami', 'uz-UZ'],
+  ru: ['Цифровой чек TAPORA', 'Нефискальная копия. Сохраните оригинал фискального чека.', 'Чек', 'Итого', 'ru-RU'],
+} as const;
+
+export function receiptPdf(receipt: ReceiptDetail, language: keyof typeof receiptCopy = 'en') {
+  const [title, nonFiscal, numberLabel, totalLabel, locale] = receiptCopy[language];
+  return pdf(title, (doc) => {
+    doc.text(nonFiscal).moveDown();
+    const occurred = new Intl.DateTimeFormat(locale, {
       dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tashkent',
     }).format(new Date(receipt.occurredAt));
     doc.text(receipt.merchantName).text(receipt.storeName).text(`${occurred} (Asia/Tashkent)`)
-      .text(`Receipt ${receipt.id}`).moveDown();
+      .text(`${numberLabel} ${receipt.id}`).moveDown();
     for (const item of receipt.items) {
       doc.text(`${item.name}  |  ${item.quantity} × ${uzs(item.unitPriceTiyin)}  |  ${uzs(item.lineTotalTiyin)}`);
     }
-    doc.moveDown().fontSize(15).text(`Total ${uzs(receipt.totalTiyin)}`);
+    doc.moveDown().fontSize(15).text(`${totalLabel} ${uzs(receipt.totalTiyin)}`);
   });
 }
 

@@ -8,7 +8,12 @@ import {
 import { LanguageSwitch, TaporaMark, ThemeToggle } from '@tapora/shared/ui';
 import heroDesktopImg from './assets/hero-desktop.jpg';
 import heroMobileImg from './assets/hero-mobile.jpg';
-import problemPaperImg from './assets/problem-paper.jpg';
+import problemPaperImg from './assets/problem-paper.webp';
+import problemPaperSmallImg from './assets/problem-paper-small.webp';
+import { HowItWorksSection } from './HowItWorksSection';
+import { landingExperienceCopy } from './LandingExperienceCopy';
+import { TaporaNfcSections } from './TaporaNfcSections';
+import './landing-experience.css';
 import {
   BusinessShowcase, ComparisonSection, CustomerAppShowcase,
   InteractiveProductDemo, useRevealRef,
@@ -23,7 +28,8 @@ export function LandingPage({
   onContinueToApp?: () => void;
   isAuthenticated?: boolean;
 }) {
-  const { t, money } = useI18n();
+  const { t, lang, money } = useI18n();
+  const experience = landingExperienceCopy[lang];
   const [openFaq, setOpenFaq] = useState<number>(0);
   const [showSignInModal, setShowSignInModal] = useState(false);
 
@@ -69,7 +75,7 @@ export function LandingPage({
         />
 
         {/* Top Navigation Bar inside Hero */}
-        <header className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between gap-2 px-4 pt-4 sm:px-8 sm:pt-6">
+        <header className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-2 px-4 pt-4 sm:px-8 sm:pt-6">
           <a href="/" className="inline-flex min-h-[44px] items-center gap-2.5">
             <TaporaMark size={32} />
             <div className="leading-tight">
@@ -79,6 +85,13 @@ export function LandingPage({
               </span>
             </div>
           </a>
+
+          <nav className="tapora-landing-jumps order-last flex basis-full flex-wrap items-center gap-x-1 md:order-none md:basis-auto"
+            aria-label={experience.navigation}>
+            <a href="#how-it-works">{experience.how}</a>
+            <a href="#pricing">{experience.pricing}</a>
+            <a href="#business">{experience.business}</a>
+          </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
             <LanguageSwitch dark />
@@ -188,7 +201,11 @@ export function LandingPage({
           <div className="overflow-hidden rounded-[2rem] border border-[var(--border-color)] shadow-xl">
             <img
               src={problemPaperImg}
-              alt="Crumpled faded thermal paper receipts overflowing from a wallet"
+              srcSet={problemPaperSmallImg + ' 640w, ' + problemPaperImg + ' 1216w'}
+              sizes="(min-width: 1280px) 600px, (min-width: 768px) 47vw, 94vw"
+              decoding="async"
+              alt={experience.problemAlt}
+              width={1216} height={896}
               className="aspect-[16/11] w-full object-cover"
               loading="lazy"
             />
@@ -293,6 +310,8 @@ export function LandingPage({
         </div>
       </section>
 
+      <HowItWorksSection />
+
       {/* SECTION 4 — INTERACTIVE PRODUCT DEMONSTRATION */}
       <section className="mx-auto max-w-7xl px-4 py-12 sm:px-8">
         <InteractiveProductDemo />
@@ -346,6 +365,8 @@ export function LandingPage({
           })}
         </div>
       </section>
+
+      <TaporaNfcSections />
 
       {/* SECTION 9 — FINAL CTA + CLEAN PROFESSIONAL FOOTER */}
       <section

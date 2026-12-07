@@ -52,12 +52,84 @@ export interface TerminalInfo {
   merchantId: string;
   merchantName: string;
   storeName: string;
+  publicId?: string;
 }
+
+export type PairingState = 'WAITING' | 'CONNECTED' | 'CONFIRMED' | 'COMPLETED' | 'EXPIRED' | 'CANCELLED';
+
+export interface PairingStatus {
+  id: string;
+  state: PairingState;
+  expiresAt: string;
+}
+
+export interface StaffPairingStatus extends PairingStatus {
+  telegramDelivery?: 'NOT_REQUESTED' | 'PENDING' | 'SENDING' | 'SENT' | 'FAILED' | 'UNKNOWN' | 'CANCELLED';
+}
+
+export interface StartedPairing extends PairingStatus {
+  code: string;
+  nfcUrl: string;
+  qrUrl: string;
+  qrImage: string;
+}
+
+export interface CustomerPairing extends PairingStatus {
+  checkCode: string;
+}
+
+export interface PairingCompletion {
+  receiptId: string;
+  saved: boolean;
+  guestUntil: string;
+}
+
+export const pairingCodePattern = /^[A-F0-9]{12}$/;
 
 export interface Profile {
   id: string;
   isAdmin: boolean;
+  adminMfa?: boolean;
   memberships: Array<{ merchantId: string; merchantName: string; role: StaffRole }>;
+}
+
+export type ApplicationState = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+export interface BusinessApplicationInput {
+  fullName: string;
+  phone: string;
+  businessName: string;
+  stir: string;
+  branchName: string;
+  details: string;
+}
+export interface BusinessApplication extends BusinessApplicationInput {
+  id: string;
+  userId: string;
+  merchantId: string | null;
+  state: ApplicationState;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+export interface CashierInvitation {
+  id: string;
+  url: string;
+  expiresAt: string;
+}
+export interface PilotStats {
+  merchants: number;
+  branches: number;
+  terminals: number;
+  users: number;
+  receipts: number;
+  pendingApplications: number;
+}
+export interface PilotTerminal {
+  id: string;
+  publicId: string;
+  merchantId: string;
+  storeId: string;
+  name: string;
+  active: boolean;
 }
 
 export interface AuditEntry {
@@ -94,3 +166,10 @@ export function simulatedSale(terminalId: string, id: string, now = new Date()):
 }
 
 export * from './telegram.js';
+
+export interface CheckoutProduct {
+  id: string;
+  name: string;
+  sku: string;
+  listPriceTiyin: number;
+}

@@ -1,5 +1,7 @@
 # Deploy TAPORA on Render
 
+For the final retail pilot migrations and controlled cutover, use the [retail pilot release runbook](retail-pilot-release.md).
+
 The Blueprint defines one Node web service with manual deployment, a database readiness check, and a graceful shutdown window. It uses the free web plan and declares no managed database or paid service. Use that configuration for synthetic staging. A live pilot needs an approved, continuously available host, an external PostgreSQL database, and a Supabase Auth project in an approved region. Keep one application process until rate limiting and Socket.IO distribution are shared between instances. [Render free-plan behavior](https://render.com/docs/free)
 
 ## Prepare Supabase PostgreSQL 17
@@ -69,6 +71,12 @@ Leave `MIGRATION_DATABASE_URL`, `AUTH_JWT_SECRET`, every `LOCAL_*` variable, and
 After the migration and grants are in place, manually deploy the release commit. The web start command never performs migrations. Readiness responds `200` only after the database accepts a query and exposes the required migration marker and receipt read privilege. `/livez` confirms process liveness even during a database outage. Neither check makes external Auth calls. Verify Auth separately with a named test account and a real sign-in. [Render health checks](https://render.com/docs/health-checks)
 
 If `/livez` returns 200 and `/healthz` returns 503, look for the `readiness_failed` event on the build that includes readiness diagnostics. It records a fixed reason when the failure changes. The public endpoint continues returning only `{"status":"unavailable"}`. For connection, authentication or TLS failures, verify the runtime role, session pooler host and port, and the readable `/etc/secrets/supabase-ca.crt` secret file on the service. For version or permission failures, check `tapora."PilotReadiness"` and the runtime grants. Keep TLS verification and the readiness gate enabled.
+
+## Password recovery
+
+In Supabase **Authentication → URL Configuration**, set **Site URL** to the public Tapora origin and add the exact **Redirect URL** `https://tapora-pilot.onrender.com/account/recovery`. Keep any existing Telegram callback entries. In **Authentication → Email Templates → Reset Password**, use the standard `{{ .ConfirmationURL }}` link so Supabase verifies the one-time email token before redirecting to Tapora. [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls)
+
+Request a new email from the intended workspace after deploying this change. Open its link in the same browser profile that sent the request. Tapora uses a separate PKCE verifier for password recovery. It keeps the recovery session in memory and returns to the requesting workspace after saving. An account with enrolled TOTP must also verify its authenticator before changing its password. Sign in with the new password and complete MFA when accessing Super Admin. Earlier links and links opened in a different browser profile require a new request.
 
 ## Smoke test and operate
 

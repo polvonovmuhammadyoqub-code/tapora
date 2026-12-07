@@ -14,7 +14,7 @@ export const randomSecret = () => randomBytes(32).toString('base64url');
 export const syntheticChat = () => String(randomBytes(6).readUIntBE(0, 6) + 100_000);
 const pkce = (secret: string) => createHash('sha256').update(secret).digest('base64url');
 
-type MockUser = { id: string; email?: string; subjects?: string[]; amr?: 'oauth' | 'password'; passwordAge?: number };
+type MockUser = { id: string; email?: string; subjects?: string[]; amr?: 'oauth' | 'password'; passwordAge?: number; aal?: 'aal1' | 'aal2' };
 type MockMessage = { chatId: string; text: string; keyboard?: Keyboard };
 type MockDocument = { chatId: string; filename: string; pdf: Buffer };
 
@@ -65,7 +65,7 @@ export async function telegramFixture(port: number) {
     const method = input.amr ?? 'password';
     const timestamp = Math.floor((Date.now() - (input.passwordAge ?? 0)) / 1_000);
     const token = `${encode({ alg: 'HS256' })}.${encode({
-      sub: input.id, exp: expires, amr: [{ method, timestamp }], session_id: randomUUID(),
+      sub: input.id, exp: expires, aal: input.aal, amr: [{ method, timestamp }], session_id: randomUUID(),
     })}.${randomSecret()}`;
     sessions.set(token, { access_token: token, refresh_token: randomSecret(), user: userOf(input) });
     return token;

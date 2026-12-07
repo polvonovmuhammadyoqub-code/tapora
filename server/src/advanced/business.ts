@@ -11,6 +11,7 @@ import {
 import { attachment, reportPdf, reportWorkbook } from './documents.js';
 import { programInput, refundTotal, reverseForRefund } from './loyalty.js';
 import { queueCustomerNotice } from '../telegram/notices.js';
+import { revokeStaffInvitations } from '../onboarding.js';
 import { telegramRoutes } from './telegram.js';
 
 const branchFields = z.strictObject({ name: z.string().trim().min(1).max(120), active: z.boolean() });
@@ -91,17 +92,14 @@ export function businessRoutes(db: PrismaClient, mutationLimit: RequestHandler, 
   routes.put('/cashiers/:userId', mutationLimit, async (req, res) => {
     const merchantId = merchantFrom(req);
     const userId = param(req, 'userId');
-    const input = z.strictObject({ storeId: uuid.nullable() }).parse(req.body);
+    const input = z.strictObject({ storeId: uuid }).parse(req.body);
     await write(db, req, res, 'CASHIER_ASSIGNED', input, async (tx) => {
-      if (!await tx.user.findUnique({ where: { id: userId }, select: { id: true } })) missing();
-      if (input.storeId && !await tx.store.findFirst({ where: { id: input.storeId, merchantId, active: true } })) missing();
-      const assigned = await tx.$executeRaw`
-        INSERT INTO "tapora"."StaffMembership" ("userId", "merchantId", role, "storeId")
-        VALUES (${userId}::uuid, ${merchantId}::uuid, 'CASHIER', ${input.storeId}::uuid)
-        ON CONFLICT ("userId", "merchantId") DO UPDATE SET "storeId" = EXCLUDED."storeId"
-        WHERE "StaffMembership".role = 'CASHIER'
-      `;
-      if (!assigned) conflict('The account already has a management role.');
+      if (!await tx.store.findFirst({ where: { id: input.storeId, merchantId, active: true } })) missing();
+      const assigned = await tx.staffMembership.updateMany({
+        where: { userId, merchantId, role: 'CASHIER', user: { suspendedAt: null, isAdmin: false } },
+        data: { storeId: input.storeId },
+      });
+      if (!assigned.count) missing();
       return userId;
     }, { merchantId });
   });
@@ -110,6 +108,7 @@ export function businessRoutes(db: PrismaClient, mutationLimit: RequestHandler, 
     const merchantId = merchantFrom(req);
     const userId = param(req, 'userId');
     await write(db, req, res, 'CASHIER_REVOKED', null, async (tx) => {
+      await revokeStaffInvitations(tx, merchantId, userId);
       const result = await tx.staffMembership.deleteMany({ where: { userId, merchantId, role: 'CASHIER' } });
       if (!result.count) missing();
       return userId;

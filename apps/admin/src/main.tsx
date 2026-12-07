@@ -14,8 +14,9 @@ import {
 } from '@tapora/shared/ui';
 import '@tapora/shared/theme.css';
 import { TelegramCampaigns } from './TelegramCampaigns';
+import { AdminMfaGate, PilotReview } from './PilotReview';
 
-type AdminTab = 'overview' | 'audit' | 'comparables' | 'merchants' | 'users' | 'terminals' | 'settings' | 'telegram';
+type AdminTab = 'overview' | 'audit' | 'comparables' | 'merchants' | 'users' | 'terminals' | 'settings' | 'telegram' | 'pilot';
 
 function AdminConsole({ token, telegramEnabled }: { token: string; telegramEnabled: boolean }) {
   const { t, dateTime, shortDate } = useI18n();
@@ -173,6 +174,7 @@ function AdminConsole({ token, telegramEnabled }: { token: string; telegramEnabl
   }
 
   const navItems: Array<{ id: AdminTab; label: string; icon: ReactNode }> = [
+    { id: 'pilot', label: t.workspaces.merchant, icon: <StoreIcon size={16} /> },
     { id: 'overview', label: t.admin.overview, icon: <ChartIcon size={16} /> },
     { id: 'audit', label: t.admin.audit, icon: <ActivityIcon size={16} /> },
     { id: 'comparables', label: t.admin.comparables, icon: <TagIcon size={16} /> },
@@ -248,6 +250,7 @@ function AdminConsole({ token, telegramEnabled }: { token: string; telegramEnabl
         </div>
 
         <div className="min-w-0 space-y-6">
+          {tab === 'pilot' && <PilotReview token={token} />}
           {tab === 'overview' && (
             <div className="space-y-6 animate-fade-up">
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -464,6 +467,8 @@ createRoot(document.getElementById('root')!).render(
     title="Super Admin"
     description="Platforma audit jurnali, GTIN mahsulot taqqoslash va pilot nazorati."
   >
-    {(session, { config }) => <AdminConsole token={session.access_token} telegramEnabled={Boolean(config.telegram)} />}
+    {(session, { client, config }) => <AdminMfaGate client={client} token={session.access_token}>
+      <AdminConsole token={session.access_token} telegramEnabled={Boolean(config.telegram)} />
+    </AdminMfaGate>}
   </AuthWorkspace>,
 );

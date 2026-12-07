@@ -45,4 +45,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON tapora."TelegramAuthChallenge" TO :"runt
 GRANT SELECT, INSERT, DELETE ON tapora."TelegramUpdate" TO :"runtime_role";
 GRANT SELECT, INSERT ON tapora."TelegramCampaign" TO :"runtime_role";
 GRANT SELECT ON tapora."CashbackSettlement" TO :"runtime_role";
+GRANT SELECT, INSERT ON tapora."HandoffSession", tapora."HandoffConnection" TO :"runtime_role";
+GRANT UPDATE ("cancelledAt", "completedAt") ON tapora."HandoffSession" TO :"runtime_role";
+GRANT UPDATE ("approvedAt", "guestUntil", "savedAt") ON tapora."HandoffConnection" TO :"runtime_role";
+GRANT SELECT, INSERT ON tapora."BusinessApplication", tapora."StaffInvitation" TO :"runtime_role";
+GRANT UPDATE ("fullName", phone, "businessName", stir, details, "branchName", state, "merchantId", "reviewedAt")
+ON tapora."BusinessApplication" TO :"runtime_role";
+GRANT UPDATE ("consumedAt", "acceptedById", "revokedAt") ON tapora."StaffInvitation" TO :"runtime_role";
+GRANT INSERT ON tapora."Merchant", tapora."Terminal" TO :"runtime_role";
+GRANT UPDATE (name, "suspendedAt") ON tapora."Merchant" TO :"runtime_role";
+GRANT UPDATE (active, "credentialHash") ON tapora."Terminal" TO :"runtime_role";
+GRANT UPDATE ("suspendedAt") ON tapora."User" TO :"runtime_role";
 COMMIT;

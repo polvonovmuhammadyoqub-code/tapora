@@ -1,5 +1,7 @@
 # TAPORA API v1
 
+Use the [retail pilot API](retail-pilot-api.md) for new checkout, provisioning, verified onboarding, and the AAL2 requirement on all admin endpoints. The claim endpoints below are retained for existing links.
+
 The [Phase 2 API contract](api-phase2.md) covers business analytics, customer intelligence and receipt ingestion additions.
 The [Telegram API and operations guide](telegram.md) covers customer authentication, bot access, preferences and Super Admin campaigns.
 

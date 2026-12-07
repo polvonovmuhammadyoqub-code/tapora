@@ -5,7 +5,7 @@ import type { Db } from '../advanced/common.js';
 import type { TelegramConfig } from '../config.js';
 import type { PrismaClient, TelegramAuthChallenge } from '../generated/prisma/client.js';
 import { ApiError, digest, randomClaimToken, type Human } from '../security.js';
-import { canRecoverWithPassword, equalSecret, isPrivileged, telegramClientId } from './identity.js';
+import { canRecoverWithPassword, equalSecret, isTelegramRestricted, telegramClientId } from './identity.js';
 import type { TelegramBot } from './transport.js';
 import { botCopy } from './locale.js';
 import { queueCustomerNotice } from './notices.js';
@@ -83,7 +83,7 @@ export function createTelegramAuth(db: PrismaClient, config: TelegramConfig, bot
     if (input.redirectUri !== config.redirectUri) {
       throw new ApiError(400, 'INVALID_OAUTH_REQUEST', 'Start again from the Tapora sign-in screen.');
     }
-    if (input.link && (!actor || !canRecoverWithPassword(actor) || await isPrivileged(db, actor.id))) {
+    if (input.link && (!actor || !canRecoverWithPassword(actor) || await isTelegramRestricted(db, actor.id))) {
       throw new ApiError(403, 'RECENT_PASSWORD_REQUIRED', 'Sign in again with your verified email and password before linking Telegram.');
     }
     if (input.link && actor && await db.telegramCustomer.findUnique({ where: { userId: actor.id }, select: { id: true } })) {
@@ -134,8 +134,8 @@ export function createTelegramAuth(db: PrismaClient, config: TelegramConfig, bot
       const account = await tx.telegramCustomer.findUniqueOrThrow({ where: { id: challenge.customerId } });
       const target = challenge.linkUserId;
       if (account.revokedAt || !account.telegramId ||
-          (account.userId && await isPrivileged(tx, account.userId)) ||
-          (target && (account.userId || await isPrivileged(tx, target))) ||
+          (account.userId && await isTelegramRestricted(tx, account.userId)) ||
+          (target && (account.userId || await isTelegramRestricted(tx, target))) ||
           (account.linkUserId && account.linkUntil && account.linkUntil > now && account.linkUserId !== target)) {
         return null;
       }
@@ -227,7 +227,7 @@ export function createTelegramAuth(db: PrismaClient, config: TelegramConfig, bot
         select: { customer: { select: { id: true, revokedAt: true, userId: true } } },
       }) : null;
       const account = challenge?.customer;
-      if (!account || account.revokedAt || (account.userId && await isPrivileged(db, account.userId))) {
+      if (!account || account.revokedAt || (account.userId && await isTelegramRestricted(db, account.userId))) {
         res.status(401).json({ error: 'invalid_token' });
         return;
       }

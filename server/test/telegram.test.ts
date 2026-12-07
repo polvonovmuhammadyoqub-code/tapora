@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { simulatedSale, type ClaimChannel, type TelegramPreferences } from '@tapora/shared';
 import { dispatchNotice, queueScheduledNotices, reconcileNotices } from '../src/telegram/notices.js';
@@ -20,6 +20,7 @@ before(async () => {
   cashier = newActor('cashier');
   manager = newActor('manager');
   admin = newActor('admin');
+  admin.token = fx.sessionFor({ id: admin.id, email: 'admin@tapora.test', aal: 'aal2' });
   await db.user.createMany({ data: [{ id: cashier.id }, { id: manager.id }, { id: admin.id, isAdmin: true }] });
   const merchant = await db.merchant.create({ data: { name: 'Telegram synthetic shop' } });
   merchantId = merchant.id;
@@ -149,7 +150,7 @@ test('Telegram authentication requires trusted private updates, a hashed OTP and
   assert.equal((await fx.webhook(chat, input, { wrongSecret: true })).status, 401);
   assert.equal((await fx.webhook(chat, input, { group: true })).status, 204);
   assert.equal(fx.messages.length, count);
-  const duplicateId = 420;
+  const duplicateId = randomInt(1_000_000_000, 2_000_000_000);
   const duplicate = await Promise.all([fx.webhook(chat, input, { duplicateId }), fx.webhook(chat, input, { duplicateId })]);
   assert.deepEqual(duplicate.map((item) => item.status), [204, 204]);
   assert.equal(fx.messages.length, count + 1);

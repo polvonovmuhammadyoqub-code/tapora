@@ -18,6 +18,13 @@ export async function isPrivileged(db: Db, userId: string) {
   }));
 }
 
+export async function isTelegramRestricted(db: Db, userId: string) {
+  return Boolean(await db.user.findFirst({
+    where: { id: userId, OR: [{ suspendedAt: { not: null } }, { isAdmin: true }, { memberships: { some: {} } }] },
+    select: { id: true },
+  }));
+}
+
 function methodsFromVerifiedJwt(token: string): Map<string, number> {
   const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as { amr?: unknown };
   const methods = new Map<string, number>();
@@ -33,11 +40,13 @@ function methodsFromVerifiedJwt(token: string): Map<string, number> {
 
 export function authFactors(user: User, token: string) {
   const methods = methodsFromVerifiedJwt(token);
+  const claims = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()) as { aal?: unknown };
   const subjects = (user.identities ?? [])
     .filter((identity) => identity.provider === telegramProvider && uuid.safeParse(identity.id).success)
     .map((identity) => identity.id);
   return {
     subjects, oauthAt: methods.get('oauth'), passwordAt: methods.get('password'),
+    aal2: claims.aal === 'aal2',
     verifiedEmail: Boolean(user.email && user.email_confirmed_at),
     emailPresent: Boolean(user.email),
     telegramOnlyIdentity: Boolean(user.identities?.length === 1 && subjects.length === 1),

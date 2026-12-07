@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import type { TelegramPreferenceKey } from '@tapora/shared';
 import { dayAsDate, utcDay, type Db } from '../advanced/common.js';
 import type { PrismaClient, TelegramCustomer, TelegramNotice, TelegramNoticeKind } from '../generated/prisma/client.js';
-import { isPrivileged } from './identity.js';
+import { isTelegramRestricted } from './identity.js';
 import type { ReceiptLinks } from './links.js';
 import { botCopy, cash, tashkentDay } from './locale.js';
 import type { Keyboard, TelegramBot, TelegramResult } from './transport.js';
@@ -86,7 +86,7 @@ async function noticeText(db: PrismaClient, job: NonNullable<Awaited<ReturnType<
 
 export async function assignedChat(db: Db, account: TelegramCustomer, userId: string) {
   const active = await db.telegramCustomer.findFirst({
-    where: { id: account.id, userId, revokedAt: null }, select: { telegramId: true },
+    where: { id: account.id, userId, revokedAt: null, user: { suspendedAt: null } }, select: { telegramId: true },
   });
   return active?.telegramId ?? null;
 }
@@ -110,7 +110,7 @@ export async function dispatchNotice(db: PrismaClient, bot: TelegramBot, links: 
   const payload = await noticeText(db, job);
   const current = await db.telegramCustomer.findFirst({ where: { id: job.customerId, userId: job.userId, revokedAt: null } });
   const eligible = current?.telegramId && (!preference || current[preference]) &&
-    (!job.campaign?.audience || current.locale === job.campaign.audience) && !await isPrivileged(db, job.userId);
+    (!job.campaign?.audience || current.locale === job.campaign.audience) && !await isTelegramRestricted(db, job.userId);
 
   let data: ReturnType<typeof nextState> | { state: 'CANCELLED'; failure: string; completedAt: Date };
   if (current?.telegramId && eligible && payload) {
