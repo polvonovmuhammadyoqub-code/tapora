@@ -110,7 +110,7 @@ TAPORA_TEST_SHARED_SNAPSHOT=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure() {
   local expected=$1
   shift
-  if "$@" > "$scratch/failure" 2>&1; then echo 'Expected recovery to fail closed.' >&2; exit 1; fi
+  if "$@" > "$scratch/failure" 2>&1; then printf 'Expected recovery to fail closed during %s.\n' "$expected" >&2; exit 1; fi
   grep -Fq "$expected" "$scratch/failure"
   if grep -Eq 'Retail backup verified|[a-f0-9]{40}\|[0-9]{4}-' "$scratch/failure"; then exit 1; fi
 }

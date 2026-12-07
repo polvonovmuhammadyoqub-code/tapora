@@ -156,103 +156,62 @@ Use this option when the approved Windows host cannot run Docker and PostgreSQL.
 
 ### Choose the backup destination
 
-Use a private, versioned S3 bucket that an existing independent custodian already controls. The custodian owns the storage administration and retention policy. Store the age recovery key with a separate key custodian. Tapora operators can dispatch the approved workflow and record the verified object versions. They need no AWS account, AWS access keys, or local software. The workflow's AWS role can create and retrieve only backup objects under its prefix. It cannot delete object versions, administer the bucket, or access the age key in GitHub.
+The workflow uses an approved **Backblaze B2** account under independent storage custody. B2 Native verifies the bucket and key scope, accepts an upload checksum, reports compliance Object Lock on each file, and retrieves the exact file ID. The job also verifies SHA-256, compares downloaded ciphertext byte for byte, and decrypts with age before restore. B2 server-side encryption protects the already-encrypted files.
 
-The live Tapora Supabase project shares project administration and deletion with any Storage bucket inside it. Supabase database backups exclude Storage object contents. Supabase Storage provides object versioning and lifecycle policies in public alpha. The S3 interface does not yet support its versioning semantics or Object Lock. A private bucket there can hold an extra encrypted copy, but it cannot satisfy the independent custody requirement for this release. Render's free web filesystem is ephemeral. Tapora's public GitHub repository cannot provide private custody through workflow artifacts. [Supabase database backups](https://supabase.com/docs/guides/platform/backups) · [Supabase Storage versioning](https://supabase.com/docs/guides/storage/buckets/object-versioning) · [Supabase S3 compatibility](https://supabase.com/docs/guides/storage/s3/compatibility) · [Render free instances](https://render.com/docs/free#local-files-lost-on-redeploy) · [GitHub artifact access and retention](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+- **Cloudflare R2** supports private buckets and native bucket lock rules, with 10 GB-month of Standard storage included. Its S3 API lacks bucket versioning and per-object Object Lock operations. Matching the file-ID and retention checks would need a separate management API integration and a different recovery contract. [R2 bucket locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/) · [R2 S3 feature matrix](https://developers.cloudflare.com/r2/api/s3/api/) · [R2 pricing](https://developers.cloudflare.com/r2/pricing/)
+- **Supabase Storage** inside the live Tapora project shares its administration and deletion boundary. Supabase database backups exclude Storage object contents. Its public-alpha Storage versioning is unavailable through the S3 interface. [Supabase database backups](https://supabase.com/docs/guides/platform/backups) · [Storage versioning](https://supabase.com/docs/guides/storage/buckets/object-versioning)
+- **Render Free and public GitHub artifacts** cannot provide independent durable private custody. Render's free filesystem is ephemeral and signed-in readers of the public Tapora repository can download artifacts. [Render Free](https://render.com/docs/free#local-files-lost-on-redeploy) · [GitHub artifact access](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
 
-If no independent custodian has an approved destination, stop before dispatching the production backup. The remaining blocker is custody. Storage in a separate administrative boundary can be evaluated once its retention, version retrieval, restricted write permissions and recovery access are confirmed.
+A small pilot can fit within B2's first **10 GB** of storage and included egress. At the published pay-as-you-go rate, storage above the allowance is **USD 6.95 per TB per month**, before other charges or taxes. Include retained file versions in the estimate and verify the account's billing requirements before enrollment. The workflow supports individual encrypted objects up to 5 GB and needs cloud runner RAM for restoration. [Backblaze pricing](https://www.backblaze.com/cloud-storage/pricing)
 
 ### One-time setup
 
-1. Create a separate GitHub environment named **production-backup**. Under Deployment branches and tags select **Selected branches and tags** and allow only the branch **main**, with no tag rule. Add an independent required reviewer, enable **Prevent self-review** and disable **Allow administrators to bypass configured protection rules**. Keep the existing **production** migration environment and its reviewer protection. Store backup configuration only in **production-backup**. [Repository environment settings](https://github.com/polvonovmuhammadyoqub-code/tapora/settings/environments)
-2. Ask the storage custodian for four non-secret values in one handoff: bucket name, region, owning AWS account ID and OIDC role ARN. The bucket must have all four Block Public Access settings enabled, an existing nonpublic bucket policy and object versioning enabled. Confirm HTTPS enforcement and a retention policy that preserves verified versions for the approved recovery period. Check expiration rules for current and noncurrent versions. Versioning alone does not prevent an administrator from deleting an object version. See [custodian policy templates](#custodian-policy-templates).
-3. Use an approved dedicated backup login with access to all rows in `tapora` and `auth`. Supply the Tapora session pooler username qualified with `.jqbrttxqchesgomfhtwp`. Dedicated names must end in `_backup` before the project suffix. You may use the existing approved `postgres` backup login if that is the authorized identity. Never use the migration or runtime login. Supply a previously approved, confirmed disposable email identity already in the snapshot. It must have no staff membership, Super Admin access or MFA factors. Confirm separate access to the provider, signing, mail and OAuth recovery material.
-4. Use an approved age X25519 key pair. Keep the escrowed private identity under separate key custody. The GitHub secret is a restricted recovery copy for the approved restore step. The S3 bucket stores encrypted archives and manifests. Keep the key out of the bucket, the repository and chat. The workflow requires the matching public recipient and one native age identity line.
+1. A responsible adult or organization custodian uses an existing approved B2 account or handles approved account enrollment. Use a dedicated **Private** bucket with **Object Lock** and **SSE-B2** enabled. Set default retention to **Compliance**, at least **7 days** or the longer approved recovery period. Check lifecycle rules against the agreed retention. Keep the age identity under separate custody. The restoration workflow uses a restricted copy of the age key and cannot administer the bucket or change retention. [B2 Object Lock](https://www.backblaze.com/docs/cloud-storage-object-lock)
+2. The custodian creates a short-lived standard B2 application key restricted to that one bucket and filename prefix `tapora/retail/`. Use the Native `b2_create_key` operation with the request below. The dashboard's generic Read and Write key can include delete permissions and will be rejected. Perform this one-time step in the custodian's approved cloud tooling and enter the resulting key only in the GitHub environment secrets. Keep the custodian's administrative credential out of GitHub. [B2 key API](https://www.backblaze.com/apidocs/b2-create-key)
+3. Create a GitHub environment named **production-backup**. Select **Selected branches and tags** and allow only **main** with no tag rule. Add an independent required reviewer, enable **Prevent self-review** and disable **Allow administrators to bypass configured protection rules**. Enter the variables and secrets below only in this environment. Keep the existing **production** migration environment. [GitHub environments](https://github.com/polvonovmuhammadyoqub-code/tapora/settings/environments)
+4. Use the already approved Tapora database backup login with access to every row in `tapora` and `auth`. Supply its project-qualified session-pooler username. Confirm the approved disposable email identity already exists and has no staff membership, admin privileges or MFA factors. Confirm separate custody of the age key and recovery access to provider, signing, mail and OAuth settings.
 
-| GitHub environment variables | Purpose |
-| --- | --- |
-| `TAPORA_BACKUP_USER` | Existing project-qualified backup pooler login |
-| `TAPORA_BACKUP_AGE_RECIPIENT` | Approved public age recipient |
-| `TAPORA_BACKUP_AWS_REGION` | Existing S3 region |
-| `TAPORA_BACKUP_STORAGE_ROLE_ARN` | Approved GitHub OIDC storage role |
-| `TAPORA_BACKUP_BUCKET` | Approved private bucket name |
-| `TAPORA_BACKUP_BUCKET_OWNER` | Expected 12-digit AWS storage account ID. The role must be in this account |
-
-| GitHub environment secrets | Purpose |
-| --- | --- |
-| `TAPORA_BACKUP_PASSWORD` | Existing backup database password |
-| `TAPORA_BACKUP_AGE_IDENTITY` | Matching age private identity line, stored separately from S3 |
-| `TAPORA_BACKUP_AUTH_ID` | Approved disposable Auth UUID |
-| `TAPORA_BACKUP_AUTH_EMAIL` | Disposable Auth email |
-| `TAPORA_BACKUP_AUTH_PASSWORD` | Current disposable Auth password |
-
-### Custodian policy templates
-
-These templates are for an existing approved AWS account and bucket. Replace `BUCKET_NAME` and `AWS_ACCOUNT_ID` locally. Use the custodian's existing IAM OIDC provider for `token.actions.githubusercontent.com` and attach only the permissions below to the dedicated role. Keep the bucket policy and retention settings under independent administration. These templates require no long-lived AWS credential in GitHub.
-
-**Role trust policy**
+**B2 key request body**. Replace `BUCKET_ID` with the ID of the approved bucket. The sample requests a two-day key. Expire or revoke it when the approved drill is complete.
 
 ```json
 {
-  "Version": "2012-10-17",
-  "Statement": [{
-    "Effect": "Allow",
-    "Principal": {
-      "Federated": "arn:aws:iam::AWS_ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
-    },
-    "Action": "sts:AssumeRoleWithWebIdentity",
-    "Condition": {
-      "StringEquals": {
-        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-        "token.actions.githubusercontent.com:sub": "repo:polvonovmuhammadyoqub-code/tapora:environment:production-backup"
-      }
-    }
-  }]
-}
-```
-
-**Role permissions**
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": [
-        "s3:GetBucketPublicAccessBlock",
-        "s3:GetBucketPolicyStatus",
-        "s3:GetBucketVersioning"
-      ],
-      "Resource": "arn:aws:s3:::BUCKET_NAME"
-    },
-    {
-      "Effect": "Allow",
-      "Action": "s3:PutObject",
-      "Resource": "arn:aws:s3:::BUCKET_NAME/tapora/retail/*",
-      "Condition": {
-        "StringEquals": {
-          "s3:if-none-match": "*",
-          "s3:x-amz-server-side-encryption": "AES256"
-        }
-      }
-    },
-    {
-      "Effect": "Allow",
-      "Action": "s3:GetObjectVersion",
-      "Resource": "arn:aws:s3:::BUCKET_NAME/tapora/retail/*"
-    }
+  "keyName": "tapora-retail-backup",
+  "bucketIds": ["BUCKET_ID"],
+  "namePrefix": "tapora/retail/",
+  "validDurationInSeconds": 172800,
+  "capabilities": [
+    "listBuckets", "listFiles", "readBucketEncryption", "readBucketRetentions",
+    "readFiles", "readFileRetentions", "writeFiles"
   ]
 }
 ```
 
-The workflow writes only if the unique object path is empty. It uses HTTPS, sends the encrypted object's SHA-256 and retrieves the exact stored version. The custodian reviews the effective role and bucket policies to confirm there are no additional delete or administration grants for the workflow. [GitHub OIDC trust for AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) · [S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)
+| GitHub environment variables | Purpose |
+| --- | --- |
+| `TAPORA_BACKUP_BUCKET` | Approved private B2 bucket name |
+| `TAPORA_BACKUP_BUCKET_ID` | Immutable ID of that bucket |
+| `TAPORA_BACKUP_USER` | Existing project-qualified Tapora backup login |
+| `TAPORA_BACKUP_AGE_RECIPIENT` | Public age recipient |
+
+| GitHub environment secrets | Purpose |
+| --- | --- |
+| `TAPORA_BACKUP_B2_KEY_ID` | Restricted B2 application key ID |
+| `TAPORA_BACKUP_B2_APPLICATION_KEY` | Restricted B2 application key |
+| `TAPORA_BACKUP_PASSWORD` | Existing backup database password |
+| `TAPORA_BACKUP_AGE_IDENTITY` | Matching native age private identity line under separate custody |
+| `TAPORA_BACKUP_AUTH_ID` | Approved disposable Auth UUID |
+| `TAPORA_BACKUP_AUTH_EMAIL` | Disposable Auth email |
+| `TAPORA_BACKUP_AUTH_PASSWORD` | Current disposable Auth password |
 
 ### Operator sequence
 
 1. After approved merge and passing synthetic CI, run the existing production migration workflow in **status** mode on `main`. Confirm there are four applied baseline migrations and exactly the two pending retail migrations. [Protected migration workflow](https://github.com/polvonovmuhammadyoqub-code/tapora/actions/workflows/prod-migration.yml)
-2. Dispatch **Tapora Production Retail Backup (Controlled)** from `main`. The independent reviewer confirms the exact pinned release, approved backup credentials and identity, bucket retention and key custody before approving production access. The job verifies strict client and upstream PostgreSQL TLS, checks the source migration history, exports one snapshot and imports it for the manifest and dump. It encrypts the dump and manifest, retrieves the exact private object versions, verifies integrity and restores PostgreSQL 17.12 and GoTrue v2.199.0 in a network-isolated Docker namespace with no published ports. It compares all verification manifest entries and checks the disposable password grant and authenticated `/user` lookup against the UUID. [Protected backup workflow](https://github.com/polvonovmuhammadyoqub-code/tapora/actions/workflows/prod-retail-backup.yml)
-3. Require the successful run and its summary. Save the private release record with reviewer, trusted object prefix and versions, archive hash, duration and key custody. Copy only the attestation value into `TAPORA_RETAIL_VERIFIED_BACKUP` in the existing **production** migration environment. The timestamp is the source snapshot time and the freshness limit remains 24 hours. A separate reviewer must still authorize **apply**. This backup workflow cannot apply migrations or change environment variables.
-4. If any stage fails, leave the variable unset. Any completed S3 writes are encrypted and can be evaluated under the approved retention process. Treat absent verification as a release blocker. Unsupported hosted extensions, oversized archives or storage-policy errors need approved recovery handling. See the Supabase recovery procedure above. This implementation uses single-object S3 uploads up to 5 GiB and needs enough runner RAM for the ciphertext round trip and isolated restore. It never spills production plaintext to persistent runner storage. Production failure output names the failed stage and suppresses raw native diagnostics.
+2. Dispatch **Tapora Production Retail Backup (Controlled)** from `main`. The independent reviewer confirms the exact pinned release, approved backup credentials and identity, bucket retention and key custody before approving production access. The job verifies strict client and upstream PostgreSQL TLS, checks the source migration history, exports one snapshot and imports it for the manifest and dump. It encrypts the dump and manifest, retrieves the exact private B2 file IDs, verifies integrity and restores PostgreSQL 17.12 and GoTrue v2.199.0 in a network-isolated Docker namespace with no published ports. It compares all verification manifest entries and checks the disposable password grant and authenticated `/user` lookup against the UUID. [Protected backup workflow](https://github.com/polvonovmuhammadyoqub-code/tapora/actions/workflows/prod-retail-backup.yml)
+3. Require the successful run and its summary. Save the private release record with reviewer, trusted object prefix and B2 file IDs, archive hash, duration and key custody. Copy only the attestation value into `TAPORA_RETAIL_VERIFIED_BACKUP` in the existing **production** migration environment. The timestamp is the source snapshot time and the freshness limit remains 24 hours. A separate reviewer must still authorize **apply**. This backup workflow cannot apply migrations or change environment variables.
+4. If any stage fails, leave the variable unset. Any completed B2 writes are encrypted and can be evaluated under the approved retention process. Treat absent verification as a release blocker. Unsupported hosted extensions, oversized archives or storage-policy errors need approved recovery handling. See the Supabase recovery procedure above. This implementation uses single-object B2 uploads up to 5 GB and needs enough runner RAM for the ciphertext round trip and isolated restore. It never spills production plaintext to persistent runner storage. Production failure output names the failed stage and suppresses raw native diagnostics.
 
-The CI rehearsal uses real PostgreSQL, GoTrue and age with synthetic data and a local S3 CLI fixture. A live AWS OIDC, bucket and Supabase rehearsal requires the configured production approval and is separate from CI.
+The CI rehearsal uses real PostgreSQL, GoTrue and age with synthetic data and a local Backblaze Native API contract fixture. A live Backblaze bucket and Supabase rehearsal requires the configured production approval and is separate from CI.
+
+### Synthetic store rehearsal if the release remains blocked
+
+Use the isolated PostgreSQL and GoTrue stack in the [TAPORA CI workflow](https://github.com/polvonovmuhammadyoqub-code/tapora/actions/workflows/ci.yml). Its GitHub-hosted job provisions, seeds and destroys the stack, tests cashier checkout, NFC and QR pairing, the guest PDF, wallet, offline retries, and account permissions in Chromium and WebKit, and publishes synthetic visual QA. It uses disposable accounts with `tapora.test` addresses and a mock Telegram transport. It produces no production backup attestation. Use the checkout drill in the [retail runbook](retail-pilot-release.md#hardware-and-live-smoke-tests) with invented sales and dedicated test tags only. Keep the store's fiscal POS and printer operating normally and defer live Tapora pilot receipts until the verified backup and separately approved release are complete.

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set +x
 set -euo pipefail
+# Failed metadata, retention and integrity checks must abort the storage command substitutions.
+shopt -s inherit_errexit
 umask 077
 ulimit -c 0
 
