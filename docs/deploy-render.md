@@ -94,7 +94,7 @@ curl --fail-with-body --silent --show-error "$APP_ORIGIN/api/v1/config"
 
 ### Production migration from GitHub Actions
 
-Run **TAPORA Production Migration (Controlled)** on `main`. The workflow pins PR #10 at `202bb4fcccc6c6a8e5636aad7f140ecda5349a0c` and verifies the checksums of all six migration files before using the protected migration credential. The `production` environment allows exactly the `main` branch. Keep the existing Render auto-deploy setting off.
+Run **TAPORA Production Migration (Controlled)** on `main`. The workflow uses the immutable candidate in its `RELEASE_SHA` pin and verifies the checksums of all six migration files before using the protected migration credential. The `production` environment allows exactly the `main` branch. Keep the existing Render auto-deploy setting off.
 
 1. Dispatch **status**. If GitHub pauses the job for a reviewer, approve the read-only job for `main`. Check that both TLS legs passed, the four baseline ledger entries and their checksums match, Prisma reports zero drift against the baseline, and the only pending migrations are `20261206000000_retail_handoffs` and `20261206010000_retail_onboarding`. [Migration workflow](https://github.com/polvonovmuhammadyoqub-code/tapora/actions/workflows/prod-migration.yml)
 2. Complete the [fresh encrypted backup and restore drill](backup-restore.md#fresh-recovery-point-before-the-retail-release), including the application and Auth data. Record the attestation in the protected `production` environment. Confirm the preceding **status** passed and review the confirmed restore evidence before approving a separate **apply** run. The job stops if it cannot confirm the reviewer rule or the fresh release-specific attestation.

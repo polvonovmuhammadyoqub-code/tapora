@@ -1,4 +1,5 @@
--- Compare this snapshot output with the isolated restored copy. Emit only aggregates and migration metadata.
+-- Compare this snapshot output with the isolated restored copy. Keep the manifest private.
+SET search_path TO pg_catalog;
 SELECT 'readiness', version FROM tapora."PilotReadiness";
 SELECT migration_name, checksum || '|' || (finished_at IS NOT NULL AND rolled_back_at IS NULL AND applied_steps_count = 1)::text
   FROM tapora."_prisma_migrations" ORDER BY migration_name;
@@ -28,4 +29,22 @@ SELECT 'foreign_key|' || n.nspname || '.' || c.relname || '.' || k.conname,
   JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
  WHERE k.contype = 'f' AND n.nspname IN ('tapora', 'auth')
+ ORDER BY 1;
+
+SELECT 'receipts_over_refunded', count(*) FROM tapora."Receipt" r
+  WHERE r."totalTiyin" < (SELECT coalesce(sum(f."amountTiyin"), 0) FROM tapora."Refund" f WHERE f."receiptId" = r.id);
+
+-- Keep definition and aggregate comparisons deterministic without exporting rows.
+SELECT format('SELECT %L, count(*) FROM %I.%I', 'table|' || schemaname || '.' || tablename, schemaname, tablename)
+  FROM pg_tables WHERE schemaname IN ('auth', 'tapora')
+ ORDER BY schemaname, tablename
+\gexec
+SELECT 'index|' || schemaname || '.' || indexname, indexdef
+  FROM pg_indexes WHERE schemaname IN ('auth', 'tapora')
+ ORDER BY schemaname, indexname;
+SELECT 'constraint|' || n.nspname || '.' || c.relname || '.' || k.conname,
+       k.convalidated::text || '|' || pg_get_constraintdef(k.oid)
+  FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE k.contype <> 'f' AND n.nspname IN ('tapora', 'auth')
  ORDER BY 1;

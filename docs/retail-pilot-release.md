@@ -12,32 +12,11 @@ Tapora provides a non-fiscal digital copy. Keep producing and handing out the or
 
 ## Approved production operation only
 
-The historical GitHub production workflow is pinned to the previous Telegram migration release. Use the current reviewed commit from a trusted release runner for this pilot. Verify both TLS legs using the same [TLS procedure](deploy-render.md#prepare-supabase-postgresql-17) and existing migration/runtime login separation. Configure the protected `tapora_migration` and `tapora_runtime` libpq service profiles with the approved CA, `sslmode=verify-full` and the existing session pooler port. Supply `MIGRATION_DATABASE_URL` from the runner's secret store with the existing strict Prisma TLS options. Keep automatic Render deployment disabled.
-
-Run the read-only preflight on the explicitly approved commit. Confirm the expected four applied migrations and the two named pending migrations. Abort on unexpected history or TLS output.
-
-```sh
-git rev-parse HEAD
-npm ci
-psql 'service=tapora_migration' -XwqAt -v ON_ERROR_STOP=1 -f infra/postgres/verify-production-connection.sql
-psql 'service=tapora_migration' -XwqAt -v ON_ERROR_STOP=1 -c \
-  'SELECT migration_name, checksum FROM tapora."_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name'
-sha256sum server/prisma/migrations/*/migration.sql
-npm exec -- prisma migrate status
-```
-
-The connection probe must show the expected migration login, PostgreSQL 17, and TLS v1.2 or v1.3 on the database-side connection. Prisma status exits nonzero while the expected migrations are pending.
-
-After explicit release approval and the preflight, run the exact same checkout's reviewed migrations and grants. The old app can stay running during this additive change. Confirm runtime readiness with the new build before starting sales on the new checkout UI.
-
-```sh
-npm run db:migrate
-npm exec -- prisma migrate status
-npm exec -- prisma migrate diff --from-config-datasource --to-schema server/prisma/schema.prisma --exit-code
-psql 'service=tapora_migration' -Xwq -v ON_ERROR_STOP=1 -v runtime_role=tapora_runtime -f infra/postgres/runtime-grants.sql
-psql 'service=tapora_migration' -Xwq -v ON_ERROR_STOP=1 -f infra/postgres/verify-retail-migration.sql
-psql 'service=tapora_runtime' -XwqAt -v ON_ERROR_STOP=1 -f infra/postgres/verify-production-connection.sql
-```
+1. Review the consolidated draft and its CI. Record the immutable release candidate referenced by the production workflow's RELEASE_SHA. The following commit updates only that pin, so no commit needs to contain its own hash.
+2. After separately approving the merge, bring the draft into main with a merge commit that preserves the reviewed SHA in main's history. Keep automatic Render deployment off.
+3. On main, run the protected migration workflow with operation status. Check the exact candidate SHA in the workflow, both TLS checks, four baseline checksums, zero baseline drift and exactly the two named pending migrations. If the production environment requests review, identify this as the status run before approval.
+4. On the approved Windows host, verify a fresh encrypted backup using the pinned checkout and the [Windows instructions](backup-restore.md#windows-retail-backup-and-restore). Save the private evidence. Set TAPORA_RETAIL_VERIFIED_BACKUP on the GitHub production environment to the value issued by the script.
+5. Under separate migration approval, dispatch apply on main. The required reviewer verifies the private restore evidence, exact SHA and freshness before approving the job. Confirm the native Prisma apply recorded six completed migrations with matching checksums, zero drift, retail readiness and the restricted grants before approving a Render deployment.
 
 In the existing Render service, manually deploy the approved SHA using the existing build, start and health commands. Keep the runtime TLS URI and existing Telegram secrets in Render. Confirm the deployment SHA and HTTPS responses from `/livez` and `/healthz`. Check Auth with an operator-approved test identity and confirm the admin rejects the password-only session and works at AAL2.
 

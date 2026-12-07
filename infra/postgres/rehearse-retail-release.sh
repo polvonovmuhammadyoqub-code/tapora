@@ -2,7 +2,7 @@
 set -euo pipefail
 control=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 release=$(git rev-parse HEAD)
-expected=202bb4fcccc6c6a8e5636aad7f140ecda5349a0c
+expected=\${RELEASE_SHA:?Set the immutable rehearsal release SHA}
 [[ "$release" == "$expected" ]]
 sha256sum --check "$control/retail-migrations.sha256"
 bash -n "$control/production-migration.sh"
