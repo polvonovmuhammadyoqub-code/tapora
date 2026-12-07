@@ -193,7 +193,7 @@ pg < "$control/verify-retail-backup.sql" > "$scratch/restored.manifest"
 verify_manifest "$scratch/restored.manifest"
 cmp -s "$scratch/source.manifest" "$scratch/restored.manifest"
 
-stage='disposable login on isolated GoTrue'
+stage='disposable Auth identity eligibility'
 [[ $(pg -v "test_id=$DISPOSABLE_AUTH_ID" <<'SQL'
 SELECT count(*) FROM auth.users u WHERE u.id = :'test_id'::uuid AND u.email_confirmed_at IS NOT NULL
   AND u.is_super_admin IS NOT TRUE AND u.role = 'authenticated'
@@ -203,13 +203,14 @@ SELECT count(*) FROM auth.users u WHERE u.id = :'test_id'::uuid AND u.email_conf
   AND NOT EXISTS (SELECT 1 FROM auth.mfa_factors f WHERE f.user_id = u.id);
 SQL
 ) == 1 ]]
+stage='isolated GoTrue startup'
 export GOTRUE_DB_DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:5432/postgres?search_path=auth,public,extensions"
 export GOTRUE_JWT_SECRET
 GOTRUE_JWT_SECRET=$(openssl rand -hex 32)
 unset POSTGRES_PASSWORD
 timeout 40s docker run -d --pull=never --log-driver none --name "$local_auth" \
   --label "org.tapora.backup=$tag" --network "container:$local_pg" --tmpfs /tmp:rw,nosuid,nodev,noexec \
-  -e GOTRUE_DB_DATABASE_URL -e GOTRUE_JWT_SECRET -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_ADMIN_ROLES=service_role \
+  -e GOTRUE_DB_DATABASE_URL -e GOTRUE_JWT_SECRET -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated -e GOTRUE_JWT_ADMIN_ROLES=service_role \
   -e GOTRUE_API_HOST=127.0.0.1 -e GOTRUE_API_PORT=9999 -e API_EXTERNAL_URL=http://127.0.0.1:9999 \
   -e GOTRUE_SITE_URL=http://127.0.0.1:9999 -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_NAMESPACE=auth \
   -e GOTRUE_DISABLE_SIGNUP=true -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=true \
@@ -217,6 +218,7 @@ timeout 40s docker run -d --pull=never --log-driver none --name "$local_auth" \
 unset GOTRUE_JWT_SECRET GOTRUE_DB_DATABASE_URL
 wait_for docker exec "$local_auth" wget -q --spider http://127.0.0.1:9999/health
 
+stage='disposable login on isolated GoTrue'
 jq -n '{email:env.DISPOSABLE_AUTH_EMAIL,password:env.DISPOSABLE_AUTH_PASSWORD}' |
   timeout 30s docker exec -i "$local_auth" sh -ec '
     umask 077
@@ -227,6 +229,7 @@ jq -n '{email:env.DISPOSABLE_AUTH_EMAIL,password:env.DISPOSABLE_AUTH_PASSWORD}' 
   ' > "$scratch/session.json"
 unset DISPOSABLE_AUTH_EMAIL DISPOSABLE_AUTH_PASSWORD
 jq -e --arg id "$DISPOSABLE_AUTH_ID" '.user.id == $id' "$scratch/session.json"
+stage='isolated GoTrue authenticated UUID lookup'
 jq -er '.access_token | select(test("^[A-Za-z0-9._-]+$"))' "$scratch/session.json" |
   timeout 30s docker exec -i "$local_auth" sh -ec '
     IFS= read -r token

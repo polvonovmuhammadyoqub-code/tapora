@@ -27,7 +27,7 @@ docker run -d --pull=never --log-driver none --name "$auth_name" --network "cont
   -e GOTRUE_API_HOST=127.0.0.1 -e GOTRUE_API_PORT=9999 -e API_EXTERNAL_URL=http://127.0.0.1:9999 \
   -e GOTRUE_SITE_URL=http://127.0.0.1:9999 -e GOTRUE_DB_DRIVER=postgres -e GOTRUE_DB_NAMESPACE=auth \
   -e "GOTRUE_DB_DATABASE_URL=postgresql://postgres:$fixture_password@127.0.0.1:5432/postgres?search_path=auth,public,extensions" \
-  -e GOTRUE_JWT_SECRET=synthetic-gotrue-jwt-signing-key-for-test-only -e GOTRUE_JWT_AUD=authenticated \
+  -e GOTRUE_JWT_SECRET=synthetic-gotrue-jwt-signing-key-for-test-only -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated \
   -e GOTRUE_DISABLE_SIGNUP=false -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=true \
   "$GOTRUE_IMAGE" >/dev/null
 for ((i=0; i<25; i++)); do
