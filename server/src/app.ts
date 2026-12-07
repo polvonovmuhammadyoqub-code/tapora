@@ -128,9 +128,9 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     next();
   });
 
-  function limiter(limit: number, windowMs: number, perActor = false) {
+  function limiter(limit: number, windowMs: number, perActor = false, skip?: (req: Request) => boolean) {
     return rateLimit({
-      limit, windowMs, standardHeaders: 'draft-8', legacyHeaders: false,
+      limit, windowMs, standardHeaders: 'draft-8', legacyHeaders: false, skip,
       ...(perActor && { keyGenerator: (_req: Request, res: express.Response) => {
         const actor = res.locals.actor as Actor;
         return `${actor.type}:${actor.id}`;
@@ -152,7 +152,10 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   if (telegram && telegramAuth) {
     api.use('/telegram/webhook', telegramWebhook(db, telegram.config, config.APP_ORIGIN, telegram.bot, telegram.links, telegramAuth));
   }
-  api.use(limiter(180, 60_000));
+  const isPairingPoll = (req: Request) => req.method === 'GET' &&
+    /^\/(?:staff\/pairings\/[\da-f-]{36}|handoffs\/[\da-f-]{36}\/status)\/?$/i.test(req.path);
+  api.use(limiter(180, 60_000, false, isPairingPoll));
+  api.use(limiter(1200, 60_000, false, (req) => !isPairingPoll(req)));
   api.use(express.json({ limit: '64kb' }));
   const human = authenticate();
   const staff = authenticate(false, true);
@@ -267,6 +270,10 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     res.status(result.created ? 201 : 200).json(result);
   });
 
+  api.get('/staff/terminals/:id/products', staff, async (req, res) => {
+    res.json(await receipts.checkoutProducts(res.locals.actor as Human, uuid.parse(req.params.id)));
+  });
+
   api.post('/staff/receipts/:receiptId/handoff', staff, issueLimit, async (req, res) => {
     const { channel } = z.strictObject({ channel: claimChannel }).parse(req.body);
     const id = uuid.parse(req.params.receiptId);
@@ -278,7 +285,7 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     res.status(201).json(await handoffs.start(res.locals.actor as Human, id));
   });
   api.get('/staff/pairings/:id', staff, async (req, res) => {
-    res.json(await handoffs.staffSession(res.locals.actor as Human, uuid.parse(req.params.id)));
+    res.json(await handoffs.staffStatus(res.locals.actor as Human, uuid.parse(req.params.id)));
   });
   api.post('/staff/pairings/:id/confirm', staff, issueLimit, async (req, res) => {
     const input = z.strictObject({ checkCode: z.string().regex(/^\d{8}$/) }).parse(req.body);

@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from './generated/prisma/client.js';
-import { type ClaimChannel, type Handoff, type ReceiptInput, type ReceiptSummary } from '@tapora/shared';
+import { type CheckoutProduct, type ClaimChannel, type Handoff, type ReceiptInput, type ReceiptSummary } from '@tapora/shared';
 import QRCode from 'qrcode';
 import { ApiError, digest, ensureUser, randomClaimToken, type Actor, type Human } from './security.js';
 
@@ -78,6 +78,18 @@ export function createReceiptService(
     await tx.receipt.update({ where: { id: receipt.id }, data: { claimedById: actor.id, claimedAt: at } });
     await tx.auditLog.create({ data: audit(receipt.merchantId, actor, 'RECEIPT_CLAIMED', receipt.id) });
     await queueClaim?.(tx, actor.id, receipt.id);
+  }
+
+  async function checkoutProducts(actor: Human, terminalId: string): Promise<CheckoutProduct[]> {
+    return db.$transaction(async (tx) => {
+      const terminal = await authorizedTerminal(tx, actor, terminalId);
+      const products = await tx.product.findMany({
+        where: { merchantId: terminal.merchantId, active: true },
+        select: { id: true, name: true, sku: true, listPriceTiyin: true },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 100,
+      });
+      return products.map((product) => ({ ...product, listPriceTiyin: Number(product.listPriceTiyin) }));
+    });
   }
 
   async function ingest(actor: Actor, input: ReceiptInput, idempotencyKey: string) {
@@ -281,5 +293,5 @@ export function createReceiptService(
     }));
   }
 
-  return { ingest, issue, claim, ownedBy, ownedDetail, forMerchant, assignLocked, notifyClaim: onClaim, guestDetail };
+  return { ingest, checkoutProducts, issue, claim, ownedBy, ownedDetail, forMerchant, assignLocked, notifyClaim: onClaim, guestDetail };
 }

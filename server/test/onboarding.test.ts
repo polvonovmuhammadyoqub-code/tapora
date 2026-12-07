@@ -119,6 +119,22 @@ test('approval provisions one owner and branch, invitations are scoped, and susp
   assert.deepEqual((await json<PilotTerminal[]>(await call('/terminals', cashier.token))).map((item) => item.id), [terminal.id]);
   assert.equal((await call(`${pilot}/merchants/${merchantId}/staff/${cashier.id}`, owner.token, 'PATCH', { role: 'MANAGER' })).status, 403);
 
+  const outsideBranch = await json<PilotTerminal>(await call(pilot + '/terminals', admin.mfaToken, 'POST', {
+    merchantId, storeId: store2.id, name: 'Other branch till',
+  }), 201);
+  const product = await db.product.create({ data: {
+    merchantId, sku: 'PILOT-ACTIVE', name: 'Checkout product', listPriceTiyin: 500n,
+  } });
+  await db.product.create({ data: {
+    merchantId, sku: 'PILOT-INACTIVE', name: 'Disabled product', listPriceTiyin: 700n, active: false,
+  } });
+  const catalog = '/staff/terminals/' + terminal.id + '/products';
+  assert.deepEqual(await json(await call(catalog, cashier.token)), [{
+    id: product.id, sku: product.sku, name: product.name, listPriceTiyin: 500,
+  }]);
+  assert.equal((await call('/staff/terminals/' + outsideBranch.id + '/products', cashier.token)).status, 404);
+  assert.equal((await call(catalog, stranger.token)).status, 404);
+
   const terminalPath = `${pilot}/terminals/${terminal.id}/agent`;
   const first = await json<{ credential: string }>(await call(terminalPath, admin.mfaToken, 'POST'), 201);
   assert.ok(first.credential.startsWith('tpr_'));

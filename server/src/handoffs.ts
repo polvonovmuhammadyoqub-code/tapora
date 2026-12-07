@@ -90,7 +90,35 @@ export function createHandoffs(
     });
   }
 
-  async function staffSession(actor: Human, id: string, action?: { checkCode: string } | 'cancel'): Promise<StaffPairingStatus> {
+  async function staffStatus(actor: Human, id: string): Promise<StaffPairingStatus> {
+    const [row] = await db.$queryRaw<Array<Session & {
+      now: Date; connected: boolean; approvedAt: Date | null; delivery: StaffPairingStatus['telegramDelivery'] | null;
+    }>>`
+      SELECT h.id, h."expiresAt", h."cancelledAt", h."completedAt", clock_timestamp() AS now,
+        c.id IS NOT NULL AS connected, c."approvedAt", notice.state::text AS delivery
+      FROM "tapora"."HandoffSession" h
+      JOIN "tapora"."Receipt" r ON r.id = h."receiptId"
+      JOIN "tapora"."Terminal" t ON (t.id, t."merchantId") = (r."terminalId", r."merchantId")
+      JOIN "tapora"."Store" s ON (s.id, s."merchantId") = (t."storeId", t."merchantId")
+      JOIN "tapora"."Merchant" m ON m.id = r."merchantId"
+      JOIN "tapora"."StaffMembership" sm ON sm."merchantId" = m.id AND sm."userId" = ${actor.id}::uuid
+      JOIN "tapora"."User" u ON u.id = sm."userId"
+      LEFT JOIN LATERAL (
+        SELECT id, "approvedAt" FROM "tapora"."HandoffConnection" WHERE "sessionId" = h.id
+        ORDER BY "approvedAt" DESC NULLS LAST LIMIT 1
+      ) c ON true
+      LEFT JOIN "tapora"."TelegramNotice" notice ON notice."eventKey" = 'RECEIPT:' || r.id::text
+        AND ${telegramEnabled} AND h."completedAt" IS NOT NULL
+      WHERE h.id = ${id}::uuid AND t.active AND s.active AND m."suspendedAt" IS NULL AND u."suspendedAt" IS NULL
+        AND (sm."storeId" IS NULL OR sm."storeId" = s.id)
+    `;
+    if (!row) missing();
+    const current = status(row, row.now, row.connected ? row : null);
+    return telegramEnabled && current.state === 'COMPLETED'
+      ? { ...current, telegramDelivery: row.delivery ?? 'NOT_REQUESTED' } : current;
+  }
+
+  async function staffSession(actor: Human, id: string, action: { checkCode: string } | 'cancel'): Promise<StaffPairingStatus> {
     return db.$transaction(async (tx) => {
       const prior = await tx.handoffSession.findUnique({ where: { id }, select: { receiptId: true } });
       if (!prior) missing();
@@ -102,15 +130,6 @@ export function createHandoffs(
         select: { id: true, approvedAt: true, checkCode: true },
       });
       const current = status(session, now, connection);
-      if (!action) {
-        if (telegramEnabled && current.state === 'COMPLETED') {
-          const delivery = await tx.telegramNotice.findUnique({
-            where: { eventKey: `RECEIPT:${receipt.id}` }, select: { state: true },
-          });
-          return { ...current, telegramDelivery: delivery?.state ?? 'NOT_REQUESTED' };
-        }
-        return current;
-      }
       if (current.state === 'CANCELLED' && action === 'cancel') return current;
       if (current.state === 'CONFIRMED' && typeof action === 'object' && connection?.checkCode === action.checkCode) {
         return current;
@@ -211,5 +230,5 @@ export function createHandoffs(
     return { receiptId: result.receiptId, saved: result.saved, guestUntil: result.guestUntil };
   }
 
-  return { start, staffSession, connect, customerStatus, complete };
+  return { start, staffStatus, staffSession, connect, customerStatus, complete };
 }

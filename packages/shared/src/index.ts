@@ -166,3 +166,10 @@ export function simulatedSale(terminalId: string, id: string, now = new Date()):
 }
 
 export * from './telegram.js';
+
+export interface CheckoutProduct {
+  id: string;
+  name: string;
+  sku: string;
+  listPriceTiyin: number;
+}
