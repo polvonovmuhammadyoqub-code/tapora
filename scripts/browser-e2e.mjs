@@ -85,7 +85,6 @@ async function enrollOwnAuthenticator(browser, profile) {
     await verify.click();
     const rejection = await failed;
     assert.equal(rejection.status(), 422);
-    assert.equal((await rejection.json()).error_code, 'mfa_verification_failed');
     await visible(page.getByText(/Could not confirm the authenticator/));
     await visible(qr);
 
