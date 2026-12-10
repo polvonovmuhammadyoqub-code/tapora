@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useI18n } from '@tapora/shared/i18n';
 import { DownloadIcon, GiftIcon, NfcIcon, ReceiptIcon, WalletIcon } from '@tapora/shared/icons';
 import { TaporaMark } from '@tapora/shared/ui';
@@ -7,11 +7,6 @@ import { landingExperienceCopy } from './LandingExperienceCopy';
 
 const stages = ['device', 'tap', 'receipt', 'rewards', 'telegram'] as const;
 const boundaries = [0.15, 0.35, 0.60, 0.80];
-const motionLabels = {
-  uz: 'Animatsiyali namoyish',
-  ru: 'Анимированная демонстрация',
-  en: 'Animated walkthrough',
-};
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 function ease(x: number) {
   const t = clamp(x);
@@ -21,9 +16,10 @@ function ease(x: number) {
 type Pose = { tileX: number; tileY: number; tileScale: number; phoneX: number; phoneY: number; phoneScale: number;
   phoneRotation: number; phoneOpacity: number };
 const poses: readonly { at: number; pose: Pose }[] = [
-  { at: 0, pose: { tileX: 0, tileY: 0, tileScale: 1.09, phoneX: 34, phoneY: -134, phoneScale: .78, phoneRotation: -14, phoneOpacity: 0 } },
-  { at: .14, pose: { tileX: -8, tileY: 4, tileScale: 1, phoneX: 47, phoneY: -94, phoneScale: .77, phoneRotation: -14, phoneOpacity: 0 } },
-  { at: .27, pose: { tileX: -18, tileY: 17, tileScale: .88, phoneX: 43, phoneY: -15, phoneScale: .84, phoneRotation: -8, phoneOpacity: 1 } },
+  { at: 0, pose: { tileX: 0, tileY: 0, tileScale: 1.09, phoneX: 0, phoneY: -122, phoneScale: .84, phoneRotation: -10, phoneOpacity: 0 } },
+  { at: .15, pose: { tileX: 0, tileY: 0, tileScale: 1.09, phoneX: 0, phoneY: -122, phoneScale: .84, phoneRotation: -10, phoneOpacity: 0 } },
+  { at: .27, pose: { tileX: 0, tileY: 8, tileScale: .96, phoneX: 0, phoneY: -7, phoneScale: .9, phoneRotation: -5, phoneOpacity: 1 } },
+  { at: .35, pose: { tileX: 0, tileY: 8, tileScale: .96, phoneX: 0, phoneY: -7, phoneScale: .9, phoneRotation: -5, phoneOpacity: 1 } },
   { at: .42, pose: { tileX: 26, tileY: 32, tileScale: .68, phoneX: -25, phoneY: -1, phoneScale: 1, phoneRotation: 0, phoneOpacity: 1 } },
   { at: .71, pose: { tileX: 28, tileY: 29, tileScale: .67, phoneX: -24, phoneY: -2, phoneScale: 1, phoneRotation: -2, phoneOpacity: 1 } },
   { at: 1, pose: { tileX: 29, tileY: 27, tileScale: .72, phoneX: -31, phoneY: -1, phoneScale: 1.03, phoneRotation: -3, phoneOpacity: 1 } },
@@ -36,7 +32,7 @@ const poseVariables = {
 const poseKeys = Object.keys(poseVariables) as (keyof Pose)[];
 const demoTime = '2026-11-12T09:20:00Z';
 
-function useScrollStory(playAnimation: boolean) {
+function useScrollStory() {
   const track = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
 
@@ -47,6 +43,9 @@ function useScrollStory(playAnimation: boolean) {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const shortMobile = window.matchMedia('(max-width: 820px) and (max-height: 620px)');
     const desktop = window.matchMedia('(min-width: 821px)');
+    const previewMotion = window.location.hostname === '127.0.0.1'
+      && new URLSearchParams(window.location.search).get('preview') === 'nfc-animation';
+    const isStatic = () => shortMobile.matches || (reducedMotion.matches && !previewMotion);
     const fragments = Array.from(stage.querySelectorAll<HTMLElement>('[data-tour-step]'));
     const points = stage.querySelector<HTMLElement>('[data-tour-points]');
     let raf = 0;
@@ -55,13 +54,9 @@ function useScrollStory(playAnimation: boolean) {
     let distance = 1;
     let pinTop = 0;
 
-    function useStaticLayout() {
-      return shortMobile.matches || (reducedMotion.matches && !(desktop.matches && playAnimation));
-    }
-
     function draw() {
       raf = 0;
-      if (!container || !stage || useStaticLayout()) return;
+      if (!container || !stage || isStatic()) return;
       const offset = (pinTop - container.getBoundingClientRect().top) / distance;
       const progress = clamp(offset);
       const entrance = Math.max(-.06, Math.min(offset, 1));
@@ -77,7 +72,7 @@ function useScrollStory(playAnimation: boolean) {
         const value = before.pose[key] + (after.pose[key] - before.pose[key]) * mix;
         stage.style.setProperty(name, value.toFixed(3) + suffix);
       }
-      const signal = ease((progress - .21) / .05) * (1 - ease((progress - .29) / .07));
+      const signal = ease((progress - .24) / .035) * (1 - ease((progress - .30) / .05));
       stage.style.setProperty('--tour-signal', String(signal));
       const fade = .036;
       // On desktop, finish fading out a stage before the next one starts to appear.
@@ -98,14 +93,14 @@ function useScrollStory(playAnimation: boolean) {
     }
 
     function schedule() {
-      if (!raf && !useStaticLayout()) raf = requestAnimationFrame(draw);
+      if (!raf && !isStatic()) raf = requestAnimationFrame(draw);
     }
 
     function measure() {
       if (!container || !stage) return;
       previous = -1;
-      container.toggleAttribute('data-play-animation', desktop.matches && playAnimation);
-      if (useStaticLayout()) {
+      container.toggleAttribute('data-preview-motion', previewMotion && !shortMobile.matches);
+      if (isStatic()) {
         delete stage.dataset.stage;
         return;
       }
@@ -129,7 +124,7 @@ function useScrollStory(playAnimation: boolean) {
       window.removeEventListener('pageshow', measure);
       reducedMotion.removeEventListener('change', measure);
     };
-  }, [playAnimation]);
+  }, []);
   return { track, frame };
 }
 
@@ -187,25 +182,15 @@ function PhoneScreens() {
 export function HowItWorksSection() {
   const { lang } = useI18n();
   const copy = landingExperienceCopy[lang];
-  const [playAnimation, setPlayAnimation] = useState(false);
-  const { track, frame } = useScrollStory(playAnimation);
+  const { track, frame } = useScrollStory();
   return (
     <section id="how-it-works" aria-labelledby="tapora-story-title" className="mx-auto max-w-7xl px-4 py-12 sm:px-8 sm:py-16">
       <header className="mb-5 max-w-2xl sm:mb-6">
         <h2 id="tapora-story-title" className="text-3xl leading-tight font-bold tracking-tight sm:text-4xl">{copy.storyTitle}</h2>
         <p className="mt-2 leading-relaxed text-[var(--text-secondary)]">{copy.storyIntro}</p>
-        <button
-          type="button"
-          className="tapora-tour-motion-toggle mt-2"
-          aria-controls="tapora-story-panel"
-          aria-pressed={playAnimation}
-          onClick={() => setPlayAnimation((playing) => !playing)}
-        >
-          {motionLabels[lang]}
-        </button>
       </header>
       <div ref={track} className="tapora-tour-track">
-        <div id="tapora-story-panel" ref={frame} className="tapora-tour-frame" data-stage="1">
+        <div ref={frame} className="tapora-tour-frame" data-stage="1">
           <div className="tapora-tour-main">
             <ol className="tapora-tour-steps">
               {copy.steps.map(([title, description], index) => (
