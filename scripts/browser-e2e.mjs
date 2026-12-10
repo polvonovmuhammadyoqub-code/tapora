@@ -54,12 +54,18 @@ async function enrollOwnAuthenticator(browser, profile) {
     assert.equal(await start.count(), 0, 'Signed-out visitors cannot access enrollment.');
     await signIn(page, identity.email.split('@')[0]);
     await visible(start);
-    const enrolled = page.waitForResponse((response) =>
-      new URL(response.url()).pathname === '/auth/v1/factors' && response.request().method() === 'POST');
-    await start.click();
-    const response = await enrolled;
-    assert.ok(response.ok(), 'Synthetic enrollment failed.');
-    const { id, totp: { secret } } = await response.json();
+    async function startEnrollment(control, previousId) {
+      const enrolled = page.waitForResponse((response) =>
+        new URL(response.url()).pathname === '/auth/v1/factors' && response.request().method() === 'POST');
+      const removed = previousId && page.waitForResponse((response) =>
+        new URL(response.url()).pathname === '/auth/v1/factors/' + previousId && response.request().method() === 'DELETE');
+      await control.click();
+      if (removed) assert.ok((await removed).ok(), 'The incomplete factor should be removed.');
+      const response = await enrolled;
+      assert.ok(response.ok(), 'Synthetic enrollment failed.');
+      return response.json();
+    }
+    const first = await startEnrollment(start);
     const qr = page.getByRole('img', { name: 'Authenticator setup QR code' });
     await visible(qr);
     assert.ok(await qr.evaluate(async (img) => {
@@ -69,9 +75,32 @@ async function enrollOwnAuthenticator(browser, profile) {
 
     const verify = button(page, 'Verify code');
     assert.ok(await verify.isDisabled(), 'Incomplete codes cannot be submitted.');
-    await label(page, 'Authenticator code').fill(totp(secret));
+    const now = Date.now();
+    const nearCodes = [-2, -1, 0, 1, 2].map((offset) => totp(first.totp.secret, now + offset * 30_000));
+    const wrong = Array.from({ length: 6 }, (_, index) => String(index).padStart(6, '0'))
+      .find((candidate) => !nearCodes.includes(candidate));
+    await label(page, 'Authenticator code').fill(wrong);
+    const failed = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/auth/v1/factors/' + first.id + '/verify');
+    await verify.click();
+    const rejection = await failed;
+    assert.equal(rejection.status(), 422);
+    assert.equal((await rejection.json()).error_code, 'mfa_verification_failed');
+    await visible(page.getByText(/Could not confirm the authenticator/));
+    await visible(qr);
+
+    const second = await startEnrollment(button(page, 'Restart incomplete setup'), first.id);
+    assert.notEqual(second.id, first.id);
+    await visible(qr);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await visible(start);
+    assert.equal(await qr.count(), 0, 'Reload must not restore the private QR.');
+    const third = await startEnrollment(start, second.id);
+    assert.notEqual(third.id, second.id);
+    await visible(qr);
+    await label(page, 'Authenticator code').fill(totp(third.totp.secret));
     const verified = page.waitForResponse((reply) =>
-      new URL(reply.url()).pathname === '/auth/v1/factors/' + id + '/verify');
+      new URL(reply.url()).pathname === '/auth/v1/factors/' + third.id + '/verify');
     await verify.click();
     const verification = await verified;
     assert.ok(verification.ok(), 'The synthetic TOTP code was rejected.');
@@ -86,9 +115,17 @@ async function enrollOwnAuthenticator(browser, profile) {
     assert.equal(account.id, identity.id);
     assert.equal(account.isAdmin, false);
     assert.equal((await fetch(origin + '/api/v1/admin/audit', { headers })).status, 403);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await visible(start);
+    await start.click();
+    await visible(page.getByText('Authenticator verified. This session has reached AAL2.', { exact: true }));
+    const { data, error } = await identity.client.auth.getUser(accessToken);
+    assert.ok(!error, 'Could not inspect factors after reopening setup.');
+    const factors = data.user.factors.filter((factor) => factor.factor_type === 'totp');
+    assert.deepEqual(factors.map(({ id, status }) => ({ id, status })), [{ id: third.id, status: 'verified' }]);
     await page.getByRole('link', { name: 'Back to admin sign-in' }).click();
     await visible(page.getByText('Administrator access is required.', { exact: true }));
-    console.log('PASS authenticated TOTP setup, private QR, AAL2 and unchanged admin authorization');
+    console.log('PASS TOTP wrong-code recovery, restart, reload, verified factor retention and unchanged admin authorization');
   } finally {
     await context.close();
   }

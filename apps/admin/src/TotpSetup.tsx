@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import type { PublicConfig } from '@tapora/shared';
 import { useI18n } from '@tapora/shared/i18n';
 import { Notice } from '@tapora/shared/ui';
 
@@ -14,6 +15,9 @@ const copy = {
     email: 'Sign in with a verified email address to set up an authenticator.',
     startError: 'Could not start authenticator setup. Try again.',
     verifyError: 'Could not confirm the authenticator. Enter a fresh six-digit code and try again.',
+    restart: 'Restart incomplete setup',
+    restartSignIn: 'Sign out and sign in again to restart incomplete setup.',
+    pending: 'Starting setup replaces any unfinished authenticator setup with a new QR code.',
   },
   uz: {
     title: 'Autentifikatorni sozlash', start: 'Sozlashni boshlash',
@@ -25,6 +29,9 @@ const copy = {
     email: 'Autentifikatorni sozlash uchun tasdiqlangan email bilan kiring.',
     startError: 'Sozlashni boshlab bo‘lmadi. Qayta urinib ko‘ring.',
     verifyError: 'Autentifikator tasdiqlanmadi. Yangi olti xonali kodni kiriting va qayta urinib ko‘ring.',
+    restart: 'Tugallanmagan sozlashni qayta boshlash',
+    restartSignIn: 'Sozlashni qayta boshlash uchun hisobdan chiqib, qayta kiring.',
+    pending: 'Sozlashni boshlaganda tugallanmagan sozlash o‘rniga yangi QR kod yaratiladi.',
   },
   ru: {
     title: 'Настройка аутентификатора', start: 'Начать настройку',
@@ -36,10 +43,17 @@ const copy = {
     email: 'Для настройки аутентификатора войдите с подтверждённым адресом электронной почты.',
     startError: 'Не удалось начать настройку. Попробуйте ещё раз.',
     verifyError: 'Не удалось подтвердить аутентификатор. Введите новый шестизначный код.',
+    restart: 'Начать незавершённую настройку заново',
+    restartSignIn: 'Выйдите из аккаунта и войдите снова, чтобы начать настройку заново.',
+    pending: 'При запуске настройки незавершённая настройка будет заменена новым QR-кодом.',
   },
 } as const;
 
-export function TotpSetup({ client, session }: { client: SupabaseClient; session: Session }) {
+export function TotpSetup({ client, session, config }: {
+  client: SupabaseClient;
+  session: Session;
+  config: PublicConfig;
+}) {
   const { lang } = useI18n();
   const text = copy[lang];
   const [factorId, setFactorId] = useState('');
@@ -50,23 +64,47 @@ export function TotpSetup({ client, session }: { client: SupabaseClient; session
   const [error, setError] = useState('');
 
   async function start() {
+    if (busy) return;
     setBusy(true);
     setError('');
+    setCode('');
+    setFactorId('');
+    setEnrollment(undefined);
     try {
-      const user = await client.auth.getUser(session.access_token);
+      const token = session.access_token;
+      const user = await client.auth.getUser(token);
       if (user.error) throw user.error;
       if (user.data.user?.id !== session.user.id || !user.data.user.email_confirmed_at) {
         setError(text.email);
         return;
       }
-      const factors = await client.auth.mfa.listFactors();
-      if (factors.error) throw factors.error;
-      const existing = factors.data.totp.find((factor) => factor.status === 'verified');
+      const factors = user.data.user.factors ?? [];
+      const existing = factors.find((factor) => factor.factor_type === 'totp' && factor.status === 'verified');
       if (existing) {
         setFactorId(existing.id);
-        const assurance = await client.auth.mfa.getAuthenticatorAssuranceLevel(session.access_token);
+        const assurance = await client.auth.mfa.getAuthenticatorAssuranceLevel(token);
         if (!assurance.error && assurance.data.currentLevel === 'aal2') setConfirmed(true);
         return;
+      }
+      const incomplete = factors.filter((factor) => factor.factor_type === 'totp' && factor.status === 'unverified');
+      if (incomplete.length) {
+        const assurance = await client.auth.mfa.getAuthenticatorAssuranceLevel(token);
+        if (assurance.error) throw assurance.error;
+        if (assurance.data.currentLevel !== 'aal1') {
+          setError(text.restartSignIn);
+          return;
+        }
+        // Pin deletion to this AAL1 token. Supabase rejects deletion if a factor became verified in another tab.
+        for (const factor of incomplete) {
+          const url = new URL('/auth/v1/factors/' + encodeURIComponent(factor.id), config.supabaseUrl);
+          const reply = await fetch(url, {
+            method: 'DELETE',
+            headers: { apikey: config.supabasePublishableKey, Authorization: 'Bearer ' + token },
+            cache: 'no-store',
+            redirect: 'error',
+          });
+          if (!reply.ok && reply.status !== 404) throw new Error('Could not discard incomplete TOTP factor');
+        }
       }
       const created = await client.auth.mfa.enroll({ factorType: 'totp', issuer: 'Tapora' });
       if (created.error) throw created.error;
@@ -137,10 +175,17 @@ export function TotpSetup({ client, session }: { client: SupabaseClient; session
               required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" />
           </label>
           <button className="tapora-btn-primary" disabled={busy || code.length !== 6}>{text.verify}</button>
+          {enrollment && <button type="button" className="ml-3 min-h-11 text-sm underline"
+            disabled={busy} onClick={() => void start()}>{text.restart}</button>}
         </form>
-      ) : <button type="button" className="tapora-btn-primary" disabled={busy} onClick={() => void start()}>
-        {text.start}
-      </button>}
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-[var(--text-secondary)]">{text.pending}</p>
+          <button type="button" className="tapora-btn-primary" disabled={busy} onClick={() => void start()}>
+            {text.start}
+          </button>
+        </div>
+      )}
       {error && <Notice error>{error}</Notice>}
       <a className="block text-sm underline" href="/admin/">{text.back}</a>
     </section>
