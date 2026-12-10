@@ -316,23 +316,8 @@
   .tapora-tour-phone { width: min(18.5vw, 247px, calc(var(--tour-frame-height) * .39)); }
 }
 
-.tapora-tour-motion-toggle {
-  display: none;
-  min-height: 44px;
-  padding-inline: .85rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  color: var(--text-primary);
-  font-size: .875rem;
-  font-weight: 650;
-}
-.tapora-tour-motion-toggle[aria-pressed="true"] { background: var(--bg-emerald-soft); }
-@media (prefers-reduced-motion: reduce) and (min-width: 821px) {
-  .tapora-tour-motion-toggle { display: inline-flex; align-items: center; }
-}
-
 @media (prefers-reduced-motion: reduce), (max-width: 820px) and (max-height: 620px) {
-  .tapora-tour-track:not([data-play-animation]) {
+  .tapora-tour-track:not([data-preview-motion]) {
     height: auto;
     .tapora-tour-frame { position: static; height: auto; }
     .tapora-tour-main { display: flex; flex-direction: column-reverse; }
