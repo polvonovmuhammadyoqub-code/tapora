@@ -17,6 +17,8 @@ Tapora provides a non-fiscal digital copy. Keep producing and handing out the or
 3. Using the trusted migration identity, the owner sets `tapora."User"."isAdmin" = true` for that UUID only and verifies exactly one unsuspended row was updated. The admin UI and runtime role cannot assign Super Admin.
 4. In a fresh browser session, sign in at `/admin/` with the approved account. Confirm the admin data requires the authenticator challenge and that Business applications loads after successful verification.
 
+If an incorrect code was entered, try a fresh code from the same authenticator entry. To replace an unfinished setup, select **Restart incomplete setup**, or reload the setup page and select **Start authenticator setup**. Scan the replacement QR code before entering a code. Tapora preserves verified factors.
+
 ## Approved production operation only
 
 1. Review the consolidated draft and its CI. Record the immutable release candidate referenced by the production workflow's RELEASE_SHA. The following commit updates only that pin, so no commit needs to contain its own hash.

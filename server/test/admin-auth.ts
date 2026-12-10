@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { Config } from '../src/config.js';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 
-export function totp(secret: string) {
+export function totp(secret: string, now = Date.now()) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   const bytes: number[] = [];
   let bits = 0;
@@ -20,7 +20,7 @@ export function totp(secret: string) {
     }
   }
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  counter.writeBigUInt64BE(BigInt(Math.floor(now / 30_000)));
   const digest = createHmac('sha1', Buffer.from(bytes)).update(counter).digest();
   return String((digest.readUInt32BE(digest.at(-1)! & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
