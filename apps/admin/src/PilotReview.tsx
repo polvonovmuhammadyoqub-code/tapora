@@ -9,18 +9,21 @@ const copy = {
     title: 'Biznes arizalari', approve: 'Tasdiqlash', reject: 'Rad etish', suspend: 'To‘xtatish',
     reactivate: 'Qayta faollashtirish', mfa: 'Autentifikator kodi', verify: 'Tekshirish',
     enroll: 'Administrator autentifikatorini tashkilot egasi sozlashi kerak.',
+    setup: 'Autentifikatorni sozlash',
     denied: 'Administrator ruxsati talab qilinadi.', stats: ['Bizneslar', 'Filiallar', 'Terminallar', 'Hisoblar', 'Cheklar', 'Kutilayotgan arizalar'],
   },
   ru: {
     title: 'Заявки для бизнеса', approve: 'Одобрить', reject: 'Отклонить', suspend: 'Приостановить',
     reactivate: 'Возобновить', mfa: 'Код аутентификатора', verify: 'Проверить',
     enroll: 'Владелец организации должен настроить аутентификатор администратора.',
+    setup: 'Настроить аутентификатор',
     denied: 'Нужен доступ администратора.', stats: ['Компании', 'Филиалы', 'Терминалы', 'Аккаунты', 'Чеки', 'Заявки на рассмотрении'],
   },
   en: {
     title: 'Business applications', approve: 'Approve', reject: 'Reject', suspend: 'Suspend',
     reactivate: 'Reactivate', mfa: 'Authenticator code', verify: 'Verify',
     enroll: 'The organization owner must finish administrator authenticator setup.',
+    setup: 'Set up an authenticator',
     denied: 'Administrator access is required.', stats: ['Businesses', 'Branches', 'Terminals', 'Accounts', 'Receipts', 'Pending applications'],
   },
 } as const;
@@ -34,7 +37,12 @@ export function AdminMfaGate({ client, token, children }: { client: SupabaseClie
   const [error, setError] = useState('');
   if (profileError) return <Notice error>{profileError}</Notice>;
   if (!profile) return <SkeletonList rows={2} />;
-  if (!profile.isAdmin) return <Notice error>{text.denied}</Notice>;
+  if (!profile.isAdmin) return (
+    <div className="mx-auto max-w-md space-y-3">
+      <Notice error>{text.denied}</Notice>
+      <a className="inline-flex min-h-11 items-center underline" href="/admin/?mfa=setup">{text.setup}</a>
+    </div>
+  );
   if (profile.adminMfa) return children;
 
   async function verify(event: FormEvent) {
@@ -64,6 +72,7 @@ export function AdminMfaGate({ client, token, children }: { client: SupabaseClie
     </label>
     {error && <Notice error>{error}</Notice>}
     <button disabled={busy} className="tapora-btn-primary">{text.verify}</button>
+    {error === text.enroll && <a className="block text-sm underline" href="/admin/?mfa=setup">{text.setup}</a>}
   </form>;
 }
 

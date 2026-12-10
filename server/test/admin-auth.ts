@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { Config } from '../src/config.js';
 import type { PrismaClient } from '../src/generated/prisma/client.js';
 
-function totp(secret: string) {
+export function totp(secret: string) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   const bytes: number[] = [];
   let bits = 0;
