@@ -52,9 +52,7 @@ async function enrollOwnAuthenticator(browser, profile) {
     await ensureEnglish(page);
     const start = button(page, 'Start authenticator setup');
     assert.equal(await start.count(), 0, 'Signed-out visitors cannot access enrollment.');
-    await label(page, 'Email address').fill(identity.email);
-    await label(page, 'Password').fill(password);
-    await button(page, 'Sign in').click();
+    await signIn(page, identity.email.split('@')[0]);
     await visible(start);
     const enrolled = page.waitForResponse((response) =>
       new URL(response.url()).pathname === '/auth/v1/factors' && response.request().method() === 'POST');
