@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, devices, webkit } from 'playwright';
 import { verifyPremiumLanding } from './landing-browser-check.mjs';
 import { createDatabase } from '../server/dist/db.js';
-import { testAdmin, testIdentity } from '../server/test/admin-auth.ts';
+import { testAdmin, testIdentity, totp } from '../server/test/admin-auth.ts';
 
 const port = Number(process.env.TAPORA_E2E_PORT ?? 3200);
 assert.ok(Number.isInteger(port) && port >= 1024 && port <= 65535);
@@ -38,6 +38,60 @@ async function signIn(page, user) {
   await form.getByLabel('Password', { exact: true }).fill(password);
   await form.getByRole('button', { name: 'Sign in', exact: true }).click();
   await visible(button(page, 'Sign out'));
+}
+
+async function enrollOwnAuthenticator(browser, profile) {
+  const context = await browser.newContext(profile);
+  try {
+    const page = await context.newPage();
+    const identity = await testIdentity({
+      SUPABASE_URL: process.env.SUPABASE_URL,
+      SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY,
+    }, password);
+    await page.goto(origin + '/admin/?mfa=setup', { waitUntil: 'domcontentloaded' });
+    await ensureEnglish(page);
+    const start = button(page, 'Start authenticator setup');
+    assert.equal(await start.count(), 0, 'Signed-out visitors cannot access enrollment.');
+    await signIn(page, identity.email.split('@')[0]);
+    await visible(start);
+    const enrolled = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/auth/v1/factors' && response.request().method() === 'POST');
+    await start.click();
+    const response = await enrolled;
+    assert.ok(response.ok(), 'Synthetic enrollment failed.');
+    const { id, totp: { secret } } = await response.json();
+    const qr = page.getByRole('img', { name: 'Authenticator setup QR code' });
+    await visible(qr);
+    assert.ok(await qr.evaluate(async (img) => {
+      await img.decode();
+      return img.src.startsWith('data:image/svg+xml,') && img.naturalWidth > 0;
+    }), 'The authenticator QR must decode locally.');
+
+    const verify = button(page, 'Verify code');
+    assert.ok(await verify.isDisabled(), 'Incomplete codes cannot be submitted.');
+    await label(page, 'Authenticator code').fill(totp(secret));
+    const verified = page.waitForResponse((reply) =>
+      new URL(reply.url()).pathname === '/auth/v1/factors/' + id + '/verify');
+    await verify.click();
+    const verification = await verified;
+    assert.ok(verification.ok(), 'The synthetic TOTP code was rejected.');
+    const { access_token: accessToken } = await verification.json();
+    await visible(page.getByText('Authenticator verified. This session has reached AAL2.', { exact: true }));
+    await visible(page.getByText(identity.id, { exact: true }));
+    assert.equal(await qr.count(), 0, 'Remove the private QR after verification.');
+    const headers = { Authorization: 'Bearer ' + accessToken };
+    const me = await fetch(origin + '/api/v1/me', { headers });
+    assert.equal(me.status, 200);
+    const account = await me.json();
+    assert.equal(account.id, identity.id);
+    assert.equal(account.isAdmin, false);
+    assert.equal((await fetch(origin + '/api/v1/admin/audit', { headers })).status, 403);
+    await page.getByRole('link', { name: 'Back to admin sign-in' }).click();
+    await visible(page.getByText('Administrator access is required.', { exact: true }));
+    console.log('PASS authenticated TOTP setup, private QR, AAL2 and unchanged admin authorization');
+  } finally {
+    await context.close();
+  }
 }
 
 async function recoveryEmail(email, seen) {
@@ -456,6 +510,7 @@ try {
   context.on('page', (page) => page.on('pageerror', (error) => pageErrors.push(error.name)));
   try {
     await verifyPremiumLanding(browser, origin);
+    await enrollOwnAuthenticator(browser, profile);
     await checkHomeScreenIcons(context);
     console.log('PASS Tapora home screen metadata and icon image decoding');
     const cashier = await context.newPage();

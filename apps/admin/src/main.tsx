@@ -15,6 +15,7 @@ import {
 import '@tapora/shared/theme.css';
 import { TelegramCampaigns } from './TelegramCampaigns';
 import { AdminMfaGate, PilotReview } from './PilotReview';
+import { TotpSetup } from './TotpSetup';
 
 type AdminTab = 'overview' | 'audit' | 'comparables' | 'merchants' | 'users' | 'terminals' | 'settings' | 'telegram' | 'pilot';
 
@@ -467,7 +468,9 @@ createRoot(document.getElementById('root')!).render(
     title="Super Admin"
     description="Platforma audit jurnali, GTIN mahsulot taqqoslash va pilot nazorati."
   >
-    {(session, { client, config }) => <AdminMfaGate client={client} token={session.access_token}>
+    {(session, { client, config }) => new URLSearchParams(location.search).get('mfa') === 'setup'
+      ? <TotpSetup key={session.user.id} client={client} session={session} />
+      : <AdminMfaGate client={client} token={session.access_token}>
       <AdminConsole token={session.access_token} telegramEnabled={Boolean(config.telegram)} />
     </AdminMfaGate>}
   </AuthWorkspace>,

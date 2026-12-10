@@ -6,9 +6,16 @@ Tapora provides a non-fiscal digital copy. Keep producing and handing out the or
 
 - Confirm the selected commit's CI passed PostgreSQL 17.12 migration, drift, restricted runtime role, Chromium and WebKit checks. Confirm that all four current migration names and checksums match the deployed ledger. The two added migrations are `20261206000000_retail_handoffs` and `20261206010000_retail_onboarding`.
 - Take a verified backup according to the [backup and restore runbook](backup-restore.md). Keep the existing Render deployment and a copy of its release SHA available. Limit the initial rollout to named merchants, branches, tills and staff.
-- Use the existing Supabase project and existing Render service. Verify the exact existing Auth and Telegram configuration, and set up the account used for Super Admin review. An operator verifies the admin email and enrolls a TOTP factor through Supabase Auth `mfa.enroll({factorType:"totp"})` followed by `mfa.challengeAndVerify` on a trusted private client. Keep the enrollment secret private. Verify AAL2 and have the owner provision that exact Supabase UUID as `tapora."User"."isAdmin" = true` with the trusted migration identity. The runtime role and admin UI cannot assign Super Admin.
+- Use the existing Supabase project and existing Render service. Verify the exact existing Auth and Telegram configuration. Follow the [Super Admin bootstrap procedure](#super-admin-bootstrap) for the account used for review.
 - If using email sign-up, permit the canonical `/merchant/`, `/cashier/`, and `/handoff/*/save` Supabase return paths on the production HTTPS origin, and require verified email. Where email self-registration is disabled, provision the named email identity through the existing operator process. After email verification or a new browser tab, cashiers can reopen the original invitation. The invitation itself grants only the named branch and email.
 - Keep the running Telegram bot, OAuth provider and webhook settings. Never substitute the local synthetic auth or bot configuration. Retain operator-approved delivery preferences and the existing worker scheduling. No additional service or paid SMS is required.
+
+## Super Admin bootstrap
+
+1. On the production HTTPS origin, open [/admin/?mfa=setup](https://tapora-pilot.onrender.com/admin/?mfa=setup) and sign in to the intended account with its verified email. Start authenticator setup, scan the private QR code or enter the setup key, and verify a fresh six-digit code. Keep the QR code and setup key private.
+2. Check that the screen confirms a verified authenticator and AAL2, then give the displayed user UUID to the authorized production database owner. The owner independently matches the UUID to the intended verified account in the production Supabase project, confirms its TOTP factor is verified and its Tapora account is unsuspended, and records the authorization for the grant.
+3. Using the trusted migration identity, the owner sets `tapora."User"."isAdmin" = true` for that UUID only and verifies exactly one unsuspended row was updated. The admin UI and runtime role cannot assign Super Admin.
+4. In a fresh browser session, sign in at `/admin/` with the approved account. Confirm the admin data requires the authenticator challenge and that Business applications loads after successful verification.
 
 ## Approved production operation only
 
