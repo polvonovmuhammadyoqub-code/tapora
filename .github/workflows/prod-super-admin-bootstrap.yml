@@ -1,0 +1,54 @@
+name: TAPORA Production Super Admin Bootstrap (Controlled)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tapora-prod-migration
+  cancel-in-progress: false
+
+jobs:
+  policy:
+    if: github.repository == 'polvonovmuhammadyoqub-code/tapora' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify production reviewer and main-only deployment policy
+        run: |
+          set -euo pipefail
+          base=https://api.github.com/repos/polvonovmuhammadyoqub-code/tapora/environments/production
+          curl -fsS --max-time 20 "$base" | jq -e '
+            .deployment_branch_policy.custom_branch_policies == true and
+            .deployment_branch_policy.protected_branches == false and
+            any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)
+          ' >/dev/null
+          curl -fsS --max-time 20 "$base/deployment-branch-policies?per_page=2" | jq -e '
+            .total_count == 1 and (.branch_policies | length) == 1 and
+            (.branch_policies[0] | .name == "main" and .type == "branch")
+          ' >/dev/null
+
+  grant:
+    needs: policy
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            infra/postgres
+            .nvmrc
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Verify Supabase CA and pooler TLS
+        run: bash infra/postgres/verify-production-tls.sh
+      - name: Verify target identity and grant Super Admin
+        env:
+          TAPORA_MIGRATION_PASSWORD: ${{ secrets.TAPORA_MIGRATION_PASSWORD }}
+          TAPORA_BOOTSTRAP_AAL2_TOKEN: ${{ secrets.TAPORA_BOOTSTRAP_AAL2_TOKEN }}
+        run: node infra/postgres/bootstrap-super-admin.mjs

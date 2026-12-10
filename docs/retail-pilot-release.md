@@ -19,6 +19,14 @@ Tapora provides a non-fiscal digital copy. Keep producing and handing out the or
 
 If an incorrect code was entered, try a fresh code from the same authenticator entry. To replace an unfinished setup, select **Restart incomplete setup**, or reload the setup page and select **Start authenticator setup**. Scan the replacement QR code before entering a code. Tapora preserves verified factors.
 
+### Protected workflow for the approved initial account
+
+1. Review and merge the bootstrap workflow and its scripts into `main`. Confirm that the `production` environment still allows only `main` and requires a production reviewer.
+2. In a trusted private Supabase client connected to the production project, sign in as the approved account and complete the TOTP challenge. Confirm `getAuthenticatorAssuranceLevel()` reports `aal2`. Copy only that session's short-lived `access_token` from `auth.getSession()` directly into the GitHub environment secret `TAPORA_BOOTSTRAP_AAL2_TOKEN` under **Settings → Environments → production**. Leave the existing `TAPORA_MIGRATION_PASSWORD` secret in place. Use a fresh session just before dispatch so the token remains valid through review.
+3. In **Actions → TAPORA Production Super Admin Bootstrap (Controlled)**, choose **Run workflow**, select `main`, and submit. The required reviewer should confirm the run uses the reviewed commit and the approved identity. In the run, select **Review deployments → production → Approve and deploy**.
+4. Check for **Verified: one unsuspended Tapora user was granted Super Admin.** The workflow checks the token against live Supabase Auth, verifies the pinned account and verified TOTP, then uses the migration role to update the one unsuspended, non-admin row inside a transaction. It can perform this grant only once while the account remains an administrator. If the token expired, replace it with a fresh AAL2 token and submit a new run for approval.
+5. Remove the temporary `TAPORA_BOOTSTRAP_AAL2_TOKEN` environment secret after the run. Sign in again at `/admin/`, complete the authenticator challenge, and confirm **Business applications** loads.
+
 ## Approved production operation only
 
 1. Review the consolidated draft and its CI. Record the immutable release candidate referenced by the production workflow's RELEASE_SHA. The following commit updates only that pin, so no commit needs to contain its own hash.
