@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useI18n } from '@tapora/shared/i18n';
 import { DownloadIcon, GiftIcon, NfcIcon, ReceiptIcon, WalletIcon } from '@tapora/shared/icons';
 import { TaporaMark } from '@tapora/shared/ui';
@@ -7,7 +7,11 @@ import { landingExperienceCopy } from './LandingExperienceCopy';
 
 const stages = ['device', 'tap', 'receipt', 'rewards', 'telegram'] as const;
 const boundaries = [0.15, 0.35, 0.60, 0.80];
-const fallback = '(prefers-reduced-motion: reduce), (max-width: 820px) and (max-height: 620px), (max-height: 480px)';
+const motionLabels = {
+  uz: 'Animatsiyali namoyish',
+  ru: 'Анимированная демонстрация',
+  en: 'Animated walkthrough',
+};
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 function ease(x: number) {
   const t = clamp(x);
@@ -32,7 +36,7 @@ const poseVariables = {
 const poseKeys = Object.keys(poseVariables) as (keyof Pose)[];
 const demoTime = '2026-11-12T09:20:00Z';
 
-function useScrollStory() {
+function useScrollStory(playAnimation: boolean) {
   const track = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
 
@@ -40,7 +44,9 @@ function useScrollStory() {
     const container = track.current;
     const stage = frame.current;
     if (!container || !stage) return;
-    const media = window.matchMedia(fallback);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const shortMobile = window.matchMedia('(max-width: 820px) and (max-height: 620px)');
+    const desktop = window.matchMedia('(min-width: 821px)');
     const fragments = Array.from(stage.querySelectorAll<HTMLElement>('[data-tour-step]'));
     const points = stage.querySelector<HTMLElement>('[data-tour-points]');
     let raf = 0;
@@ -49,9 +55,13 @@ function useScrollStory() {
     let distance = 1;
     let pinTop = 0;
 
+    function useStaticLayout() {
+      return shortMobile.matches || (reducedMotion.matches && !(desktop.matches && playAnimation));
+    }
+
     function draw() {
       raf = 0;
-      if (!container || !stage || media.matches) return;
+      if (!container || !stage || useStaticLayout()) return;
       const offset = (pinTop - container.getBoundingClientRect().top) / distance;
       const progress = clamp(offset);
       const entrance = Math.max(-.06, Math.min(offset, 1));
@@ -70,9 +80,11 @@ function useScrollStory() {
       const signal = ease((progress - .21) / .05) * (1 - ease((progress - .29) / .07));
       stage.style.setProperty('--tour-signal', String(signal));
       const fade = .036;
+      // On desktop, finish fading out a stage before the next one starts to appear.
+      const overlap = desktop.matches ? 0 : fade * .3;
       for (const fragment of fragments) {
         const index = Number(fragment.dataset.tourStep);
-        const enter = index ? ease((progress - boundaries[index - 1]! + fade * .3) / (1.3 * fade))
+        const enter = index ? ease((progress - boundaries[index - 1]! + overlap) / (fade + overlap))
           : ease((entrance + .06) / .08);
         const exit = index < boundaries.length ? ease((progress - boundaries[index]! + fade) / fade) : 0;
         fragment.style.setProperty('--tour-step-opacity', String(enter * (1 - exit)));
@@ -86,13 +98,14 @@ function useScrollStory() {
     }
 
     function schedule() {
-      if (!raf && !media.matches) raf = requestAnimationFrame(draw);
+      if (!raf && !useStaticLayout()) raf = requestAnimationFrame(draw);
     }
 
     function measure() {
       if (!container || !stage) return;
       previous = -1;
-      if (media.matches) {
+      container.toggleAttribute('data-play-animation', desktop.matches && playAnimation);
+      if (useStaticLayout()) {
         delete stage.dataset.stage;
         return;
       }
@@ -106,7 +119,7 @@ function useScrollStory() {
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', measure);
     window.addEventListener('pageshow', measure);
-    media.addEventListener('change', measure);
+    reducedMotion.addEventListener('change', measure);
     measure();
     return () => {
       cancelAnimationFrame(raf);
@@ -114,9 +127,9 @@ function useScrollStory() {
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', measure);
       window.removeEventListener('pageshow', measure);
-      media.removeEventListener('change', measure);
+      reducedMotion.removeEventListener('change', measure);
     };
-  }, []);
+  }, [playAnimation]);
   return { track, frame };
 }
 
@@ -174,15 +187,25 @@ function PhoneScreens() {
 export function HowItWorksSection() {
   const { lang } = useI18n();
   const copy = landingExperienceCopy[lang];
-  const { track, frame } = useScrollStory();
+  const [playAnimation, setPlayAnimation] = useState(false);
+  const { track, frame } = useScrollStory(playAnimation);
   return (
     <section id="how-it-works" aria-labelledby="tapora-story-title" className="mx-auto max-w-7xl px-4 py-12 sm:px-8 sm:py-16">
-      <header className="mb-5 max-w-2xl space-y-2 sm:mb-6">
+      <header className="mb-5 max-w-2xl sm:mb-6">
         <h2 id="tapora-story-title" className="text-3xl leading-tight font-bold tracking-tight sm:text-4xl">{copy.storyTitle}</h2>
-        <p className="leading-relaxed text-[var(--text-secondary)]">{copy.storyIntro}</p>
+        <p className="mt-2 leading-relaxed text-[var(--text-secondary)]">{copy.storyIntro}</p>
+        <button
+          type="button"
+          className="tapora-tour-motion-toggle mt-2"
+          aria-controls="tapora-story-panel"
+          aria-pressed={playAnimation}
+          onClick={() => setPlayAnimation((playing) => !playing)}
+        >
+          {motionLabels[lang]}
+        </button>
       </header>
       <div ref={track} className="tapora-tour-track">
-        <div ref={frame} className="tapora-tour-frame" data-stage="1">
+        <div id="tapora-story-panel" ref={frame} className="tapora-tour-frame" data-stage="1">
           <div className="tapora-tour-main">
             <ol className="tapora-tour-steps">
               {copy.steps.map(([title, description], index) => (
