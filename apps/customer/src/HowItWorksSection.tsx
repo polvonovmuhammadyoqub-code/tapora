@@ -176,9 +176,9 @@ export function HowItWorksSection() {
   const copy = landingExperienceCopy[lang];
   const { track, frame } = useScrollStory();
   return (
-    <section id="how-it-works" aria-labelledby="tapora-story-title" className="mx-auto max-w-7xl px-4 py-16 sm:px-8 sm:py-24">
-      <header className="mb-7 max-w-2xl space-y-3 sm:mb-9">
-        <h2 id="tapora-story-title" className="text-3xl font-extrabold tracking-tight sm:text-4xl">{copy.storyTitle}</h2>
+    <section id="how-it-works" aria-labelledby="tapora-story-title" className="mx-auto max-w-7xl px-4 py-12 sm:px-8 sm:py-16">
+      <header className="mb-5 max-w-2xl space-y-2 sm:mb-6">
+        <h2 id="tapora-story-title" className="text-3xl leading-tight font-bold tracking-tight sm:text-4xl">{copy.storyTitle}</h2>
         <p className="leading-relaxed text-[var(--text-secondary)]">{copy.storyIntro}</p>
       </header>
       <div ref={track} className="tapora-tour-track">
