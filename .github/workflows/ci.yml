@@ -28,7 +28,7 @@ jobs:
       - run: docker compose up -d --wait
       - run: npm run db:generate
       - run: npm run lint
-      - run: node --test infra/postgres/verify-bootstrap-policy.test.mjs
+      - run: node --test infra/postgres/bootstrap-super-admin.test.mjs infra/postgres/verify-bootstrap-policy.test.mjs
       - run: npm run typecheck
       - run: npm run build
       - run: npm audit --audit-level=high
