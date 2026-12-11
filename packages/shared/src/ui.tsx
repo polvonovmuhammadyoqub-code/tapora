@@ -1,4 +1,4 @@
-import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import type { AuthError, Session, SupabaseClient } from '@supabase/supabase-js';
 import {
   createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode,
 } from 'react';
@@ -770,6 +770,11 @@ export function PasswordRecoveryPage({ code }: { code: string | null }) {
 
 type AuthMode = 'login' | 'register' | 'forgot';
 
+function isVerificationEmailRateLimited(error: AuthError) {
+  return error.code === 'over_email_send_rate_limit'
+    || error.message.trim().toLowerCase() === 'email rate limit exceeded';
+}
+
 export function SignInCard({
   client,
   subtitle,
@@ -810,6 +815,9 @@ export function SignInCard({
           : section === 'Agent'
             ? t.auth.roleNoticeAgent
             : t.auth.roleNoticeCustomer;
+
+  const registerTitle = section === 'Merchant' ? t.auth.merchantRegisterTitle : t.auth.registerTitle;
+  const registerSubtitle = section === 'Merchant' ? t.auth.merchantRegisterSubtitle : t.auth.registerSubtitle;
 
   function switchMode(next: AuthMode) {
     setMode(next);
@@ -861,7 +869,9 @@ export function SignInCard({
           password,
           options: { emailRedirectTo: new URL(registrationPath, window.location.origin).href },
         });
-        if (reply.error) {
+        if (reply.error && isVerificationEmailRateLimited(reply.error)) {
+          setError(t.auth.verificationEmailRateLimited);
+        } else if (reply.error) {
           const msg = reply.error.message.toLowerCase();
           if (msg.includes('disabled') || msg.includes('not allowed') || msg.includes('signup')) {
             setError(t.auth.registerDisabled);
@@ -895,8 +905,9 @@ export function SignInCard({
         type: 'signup',
         email: pendingVerifyEmail,
       });
-      if (reply.error) setError(reply.error.message);
-      else setSuccess(t.auth.verificationSent);
+      if (reply.error) {
+        setError(isVerificationEmailRateLimited(reply.error) ? t.auth.verificationEmailRateLimited : reply.error.message);
+      } else setSuccess(t.auth.verificationSent);
     } catch {
       setError(t.signInUnavailable);
     } finally {
@@ -919,11 +930,11 @@ export function SignInCard({
           </span>
         </div>
         <h2 className="mt-3 text-xl font-bold tracking-tight">
-          {mode === 'register' ? t.auth.registerTitle : mode === 'forgot' ? t.auth.forgotTitle : t.signIn}
+          {mode === 'register' ? registerTitle : mode === 'forgot' ? t.auth.forgotTitle : t.signIn}
         </h2>
         <p className="mt-1 text-xs leading-relaxed text-[#F7F5EF]/75">
           {mode === 'register'
-            ? t.auth.registerSubtitle
+            ? registerSubtitle
             : mode === 'forgot'
               ? t.auth.forgotSubtitle
               : (subtitle ?? t.auth.loginSubtitle)}

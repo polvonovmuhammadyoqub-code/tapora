@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, devices, webkit } from 'playwright';
 import { verifyPremiumLanding } from './landing-browser-check.mjs';
+import { verifySignupEmailLimit } from './signup-browser-check.mjs';
 import { createDatabase } from '../server/dist/db.js';
 import { testAdmin, testIdentity, totp } from '../server/test/admin-auth.ts';
 
@@ -546,6 +547,7 @@ try {
   context.on('page', (page) => page.on('pageerror', (error) => pageErrors.push(error.name)));
   try {
     await verifyPremiumLanding(browser, origin);
+    await verifySignupEmailLimit(browser, origin);
     await enrollOwnAuthenticator(browser, profile);
     await checkHomeScreenIcons(context);
     console.log('PASS Tapora home screen metadata and icon image decoding');

@@ -45,6 +45,14 @@ psql 'service=tapora_runtime' -c '\conninfo' -c 'SELECT current_user, version FR
 
 Verify that migration status is up to date and drift reports no differences. The last command should show TLS and `tapora_runtime` as the database role. The runtime can write operational records and append audit events. Its grants exclude schema creation, audit updates, platform admin changes and terminal credential changes. After initial setup the project administrator can revoke the temporary database-level `CREATE` grant from `tapora_migration`. The migration role keeps ownership of `tapora` for subsequent releases. Rerun the grants after schema changes. Provision a synthetic merchant, branch, terminal and staff memberships through the approved operator workflow. `npm run db:seed` is for the local stack only.
 
+## Configure production Auth email
+
+Email verification, verification resends, and password resets share the Supabase Auth email quota for the project. If Auth returns `over_email_send_rate_limit`, new email addresses in the same project can receive the same error. A user with a verification email already in their inbox can follow its link while the sending limit is reached. [Supabase Auth rate limits](https://supabase.com/docs/guides/auth/rate-limits)
+
+1. Use an approved mail provider and a verified sender domain. Enter its SMTP credentials in the Tapora project's [Authentication SMTP settings](https://supabase.com/dashboard/project/jqbrttxqchesgomfhtwp/auth/smtp).
+2. Keep email confirmation enabled. In [Authentication Rate Limits](https://supabase.com/dashboard/project/jqbrttxqchesgomfhtwp/auth/rate-limits), set an email rate within the provider's verified sending quota. Preserve the existing abuse controls.
+3. Register using an operator-approved test inbox from `/merchant/`, open the verification email, and confirm that the account can sign in and submit a business application. Verify the approval gate still protects the merchant workspace. [Supabase custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
+
 ## Create or update the web service
 
 If you already have an approved Render service, point it at the reviewed branch and use the settings below. For a synthetic staging service, use **New → Blueprint** and select the repository and reviewed branch. Review the resource list and plan before applying the Blueprint. Keep automatic deployments disabled so migrations and application deployments stay in order. [Render Blueprint configuration](https://render.com/docs/blueprint-spec)
