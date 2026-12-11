@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type { Response } from 'express';
 import PDFDocument from 'pdfkit';
 import writeXlsxFile from 'write-excel-file/node';
-import type { ReceiptDetail } from '@tapora/shared';
+import { demoDisclosure, demoPaymentNames, type DemoLanguage, type DemoReceipt, type ReceiptDetail } from '@tapora/shared';
 import type { AnalyticsReport } from './analytics.js';
 
 const font = fileURLToPath(new URL('../../assets/NotoSans-Regular.ttf', import.meta.url));
@@ -90,6 +90,22 @@ export function receiptPdf(receipt: ReceiptDetail, language: keyof typeof receip
       .text(`${numberLabel} ${receipt.id}`).moveDown();
     for (const item of receipt.items) {
       doc.text(`${item.name}  |  ${item.quantity} × ${uzs(item.unitPriceTiyin)}  |  ${uzs(item.lineTotalTiyin)}`);
+    }
+    doc.moveDown().fontSize(15).text(`${totalLabel} ${uzs(receipt.totalTiyin)}`);
+  });
+}
+
+export function demoReceiptPdf(receipt: DemoReceipt, language: DemoLanguage) {
+  const [, , numberLabel, totalLabel, locale] = receiptCopy[language];
+  return pdf('Tapora Market', (doc) => {
+    doc.fontSize(15).text(demoDisclosure[language]).moveDown().fontSize(11);
+    const occurred = new Intl.DateTimeFormat(locale, {
+      dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tashkent',
+    }).format(new Date(receipt.occurredAt));
+    doc.text(`${numberLabel} ${receipt.id}`).text(receipt.terminal).text(occurred)
+      .text(demoPaymentNames[receipt.payment][language]).moveDown();
+    for (const item of receipt.items) {
+      doc.text(`${item.name[language]}  |  ${item.quantity} × ${uzs(item.unitPriceTiyin)}  |  ${uzs(item.lineTotalTiyin)}`);
     }
     doc.moveDown().fontSize(15).text(`${totalLabel} ${uzs(receipt.totalTiyin)}`);
   });

@@ -173,3 +173,5 @@ export interface CheckoutProduct {
   sku: string;
   listPriceTiyin: number;
 }
+
+export * from './demo-market.js';
