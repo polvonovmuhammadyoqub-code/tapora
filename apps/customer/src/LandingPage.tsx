@@ -116,7 +116,7 @@ export function LandingPage({
               {t.landing.heroSub}
             </p>
 
-            {/* 5 Large Vertical Navigation Buttons */}
+            {/* Workspace and isolated demo navigation */}
             <nav aria-label="Tapora Workspaces" className="flex flex-col gap-2.5 pt-1">
               <button
                 type="button"
@@ -138,6 +138,8 @@ export function LandingPage({
                   { href: '/merchant/', label: t.workspaces.merchant, icon: <StoreIcon size={19} /> },
                   { href: '/admin/', label: t.workspaces.admin, icon: <ShieldIcon size={19} /> },
                   { href: '/agent/', label: t.workspaces.agent, icon: <UsersIcon size={19} /> },
+                  { href: 'https://tapora-demo-market.onrender.com/demo-pos', label: ({ uz: 'Tapora Market — demo doʻkon', ru: 'Tapora Market — демо-магазин', en: 'Tapora Market — demo store' })[lang], icon: <StoreIcon size={19} /> },
+                  { href: 'https://tapora-demo-market.onrender.com/demo-pos/tap/demo-terminal', label: ({ uz: 'Demo NFC — raqamli chek', ru: 'Демо NFC — цифровой чек', en: 'Demo NFC — digital receipt' })[lang], icon: <NfcIcon size={19} /> },
                 ] as const
               ).map((item) => (
                 <a
