@@ -25,7 +25,8 @@
     "db:seed": "npm run build -w @tapora/shared && node --env-file-if-exists=.env --import tsx server/prisma/seed.ts",
     "test:e2e": "node --env-file-if-exists=.env scripts/browser-e2e.mjs",
     "test:telegram-e2e": "node --env-file-if-exists=.env --import tsx scripts/telegram-browser-e2e.mjs",
-    "test:postgres": "node --env-file-if-exists=.env scripts/verify-postgres.mjs"
+    "test:postgres": "node --env-file-if-exists=.env scripts/verify-postgres.mjs",
+    "demo:start": "node --env-file-if-exists=.env.demo server/dist/demo-start.js"
   },
   "overrides": {
     "ws": "8.23.1",

@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+services:
+  - type: web
+    name: tapora-demo-market
+    runtime: node
+    plan: free
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --include=dev && npm run db:generate && npm run build -w @tapora/shared && npm run build -w @tapora/server && npm run build -w @tapora/demo-pos
+    startCommand: node server/dist/demo-start.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_POS_TRUST_PROXY
+        value: '1'
+      - key: DEMO_POS_ORIGIN
+        sync: false
+      - key: DEMO_POS_OPERATOR_KEY
+        sync: false

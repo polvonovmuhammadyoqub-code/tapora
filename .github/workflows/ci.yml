@@ -33,6 +33,8 @@ jobs:
       - run: npm run build
       - run: npm audit --audit-level=high
       - run: npx playwright install --with-deps chromium webkit
+      - name: Verify isolated Tapora Market in Chromium and WebKit
+        run: node scripts/demo-pos-browser.mjs
       - name: Verify PostgreSQL 17 migrations, TLS, runtime grants and browser flows
         env:
           TAPORA_LANDING_QA_DIR: ${{ runner.temp }}/tapora-landing-qa
