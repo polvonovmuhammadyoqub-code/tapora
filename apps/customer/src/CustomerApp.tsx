@@ -317,7 +317,7 @@ export function CustomerDashboard({
 }) {
   const { t, money, moneyBig, dateTime, shortDate } = useI18n();
   const { mode, setMode } = useTheme();
-  const [tab, setTab] = useState<PrimaryCustomerTab>(location.hash === '#profile' ? 'profile' : 'home');
+  const [tab, setTab] = useState<PrimaryCustomerTab>(location.hash === '#profile' ? 'profile' : location.hash === '#wallet' ? 'wallet' : 'home');
   const [walletView, setWalletView] = useState<WalletSubView>('list');
   const [analyticsView, setAnalyticsView] = useState<AnalyticsSubView>('spending');
   const [showLandingPreview, setShowLandingPreview] = useState(false);
