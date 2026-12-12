@@ -46,8 +46,8 @@ That hostname becomes available after the service is approved and deployed. If R
 
 1. Open the presenter page in advance. Add two products and select **Checkout**. Unlock the register with the demo key at the start of the event.
 2. Select Cash, Bank card or QR payment and choose **Simulate payment**. Tapora calculates prices server-side and creates the demo receipt.
-3. Select **Send via NFC**. Tap the permanent tag with the phone. Enter the checkout code shown at the register. As a fallback, scan the visible QR code, which prefills the same checkout code.
-4. On the phone, choose **Connect for receipt** and show the device's eight-digit confirmation code to the cashier. The cashier compares the displayed code with the phone in front of them and selects **Confirm phone**.
+3. Select **Send via NFC**. Tap the permanent tag with the phone. With exactly one active demo handoff, the phone connects automatically. If there is no unique active handoff, enter the checkout code shown at the register. As a fallback, scan the visible QR code, which prefills the same checkout code.
+4. On the phone, if necessary choose **Connect for receipt**, then show the device's eight-digit confirmation code to the cashier. The cashier compares the displayed code with the phone in front of them and selects **Confirm phone**.
 5. The approved phone fetches the itemized receipt. The cashier screen reports receipt delivery after the backend records the claim. Open the PDF if useful.
 6. Select **Start new demo** for another sale. **Demo activity** shows actual counts for this session. The paper estimate counts one simulated sheet per delivery. The timing starts when the cashier issues the handoff and ends when the phone claims it.
 

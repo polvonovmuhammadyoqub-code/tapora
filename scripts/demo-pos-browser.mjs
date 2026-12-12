@@ -51,9 +51,6 @@ async function run(browser, profile) {
 
     await phone.goto(origin + '/demo-pos/tap/demo-terminal');
     await language(phone);
-    const saleCode = (await cashier.locator('.pair-code').innerText()).trim();
-    await phone.getByLabel('Checkout code', { exact: true }).fill(saleCode);
-    await button(phone, 'Connect for receipt').click();
     await visible(phone.getByText('Show this code to the cashier.'));
     const check = (await phone.locator('.pair-code').innerText()).trim();
     assert.equal(await phone.getByText('Mineral water').count(), 0);

@@ -19,7 +19,8 @@ const saleInput = z.strictObject({
   payment: z.enum(demoPayments),
   items: z.array(z.strictObject({ productId: z.string().max(32), quantity: z.number().int().min(1).max(20) })).min(1).max(24),
 });
-const codeInput = z.strictObject({ code: z.string().regex(/^[0-9A-F]{12}$/), terminal: z.literal(demoTerminal).optional() });
+const codeInput = z.strictObject({ code: z.string().regex(/^[0-9A-F]{12}$/).optional(), terminal: z.literal(demoTerminal).optional() })
+  .refine(({ code, terminal }) => Boolean(code || terminal));
 const confirmationInput = z.strictObject({ checkCode: z.string().regex(/^\d{8}$/) });
 const catalog = new Map<string, typeof demoCatalog[number]>(demoCatalog.map((product) => [product.id, product]));
 
@@ -243,7 +244,13 @@ export function createDemoMarket({
 
   api.post('/connect', connectLimit, (req, res) => {
     const { code, terminal } = codeInput.parse(req.body);
-    const d = deliveries().find((value) => value.delivery.code === code)?.delivery ?? missing();
+    const available = deliveries();
+    const candidates = code ? available.filter((value) => value.delivery.code === code)
+      : available.filter((value) => ['WAITING', 'CONNECTED'].includes(status(value.delivery)));
+    // A permanent public NFC URI may connect only to an unambiguous pending demo handoff.
+    // The receipt is still private until the operator confirms this phone's code.
+    if (!code && candidates.length !== 1) reject(409, 'NFC_SELECT_SALE');
+    const d = candidates[0]?.delivery ?? missing();
     if (!['WAITING', 'CONNECTED'].includes(status(d)) || d.guests.length >= 12) gone();
     let checkCode: string;
     do { checkCode = String(randomInt(100_000_000)).padStart(8, '0'); }

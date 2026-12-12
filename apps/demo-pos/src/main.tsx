@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowDownRight, ArrowRight, Check, ChevronRight, CircleAlert, CreditCard, Expand, LayoutGrid,
@@ -49,6 +49,7 @@ function useErrorCopy() {
   return (error: unknown) => {
     if (!(error instanceof DemoError)) return t('offline');
     if (error.message === 'INVALID_KEY') return t('invalidKey');
+    if (error.message === 'NFC_SELECT_SALE') return t('nfcSelectSale');
     if (['NOT_FOUND', 'HANDOFF_CLOSED', 'INVALID_INPUT'].includes(error.message)) return t('errorCode');
     if (['RATE_LIMITED', 'SESSION_LIMIT', 'SALE_LIMIT'].includes(error.message)) return t('rate');
     return t('genericError');
@@ -381,6 +382,7 @@ function Phone() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const connecting = useRef(false);
+  const autoAttempted = useRef(false);
 
   useEffect(() => {
     if (location.hash) history.replaceState(null, '', location.pathname);
@@ -408,16 +410,27 @@ function Phone() {
     return () => { active = false; clearTimeout(timeout); };
   }, [id]);
 
-  function connect(event: FormEvent) {
-    event.preventDefault();
+  const connectCode = useCallback((saleCode: string) => {
     if (connecting.current) return;
     connecting.current = true;
     setError(null); setBusy(true);
-    void request<DemoGuest>('/connect', 'POST', { code, ...(terminal ? { terminal } : {}) })
+    void request<DemoGuest>('/connect', 'POST', { ...(saleCode ? { code: saleCode } : {}), ...(terminal ? { terminal } : {}) })
       .then((result) => {
         setGuest(result); setId(result.id); setOnline(true);
         history.replaceState(null, '', demoPath + '/receive/' + result.id);
       }).catch(setError).finally(() => { setBusy(false); connecting.current = false; });
+  }, [terminal]);
+
+  useEffect(() => {
+    if (terminal && !id && !code && !autoAttempted.current) {
+      autoAttempted.current = true;
+      connectCode('');
+    }
+  }, [terminal, id, code, connectCode]);
+
+  function connect(event: FormEvent) {
+    event.preventDefault();
+    connectCode(code);
   }
 
   return <><Header online={online} /><main className="phone">
@@ -431,10 +444,10 @@ function Phone() {
       <h1>{guest ? t(stateLabels[guest.state]) : t('receipt')}</h1>
       {guest && ['CONNECTED', 'CONFIRMED'].includes(guest.state) && <><p>{t('show')}</p>
         <strong className="pair-code" aria-label={t('check')}>{guest.checkCode}</strong><Countdown until={guest.expiresAt} /></>}
-      {!id && <form onSubmit={connect}><p>{t('codeHint')}</p><label htmlFor="sale-code">{t('code')}</label>
+      {!id && <form onSubmit={connect}><p>{t(terminal ? 'nfcQuickHint' : 'codeHint')}</p><label htmlFor="sale-code">{t('code')}</label>
         <input id="sale-code" autoComplete="off" maxLength={12} spellCheck={false} value={code}
           onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^0-9A-F]/g, ''))} />
-        <button className="primary full" disabled={busy || !/^[A-F0-9]{12}$/.test(code)} type="submit">{t('connect')}</button></form>}
+        <button className="primary full" disabled={busy || !(terminal && !code) && !/^[A-F0-9]{12}$/.test(code)} type="submit">{t('connect')}</button></form>}
       {id && !guest && !error && <LoaderCircle className="spinner" size={25} />}
       {id && (guest?.state === 'EXPIRED' || guest?.state === 'CANCELLED' || Boolean(error) && !guest) &&
         <a className="secondary full" href={demoPath + '/tap/' + demoTerminal}>{t('retry')}</a>}
