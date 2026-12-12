@@ -19,6 +19,33 @@ import {
   InteractiveProductDemo, useRevealRef,
 } from './LandingSections';
 
+const paperImpact = {
+  uz: {
+    title: 'Qog‘oz cheklar — milliardlab yashirin xarajat.',
+    intro: '2025-yilda O‘zbekistonda onlayn kassalar orqali 1,3 milliarddan ortiq chek rasmiylashtirilgan. Qog‘ozga bog‘liqlik biznes va xaridor uchun ortiqcha xarajat va chiqindi keltiradi.',
+    stats: [['1,3 mlrd+', '2025-yilda rasmiylashtirilgan cheklar'], ['35,7 mlrd so‘m', 'Qog‘oz xarajati ssenariysi'], ['749 tonna', 'Termoqog‘oz sarfi ssenariysi'], ['195 000 km', 'Chek lentasi uzunligi ssenariysi']],
+    note: 'Hisob-kitob: 1,3 mlrd chek to‘liq qog‘ozda chiqarilgan deb faraz qilinadi; 15 sm × 80 mm, 48 g/m², 6 × 60 m rulon uchun 65 900 so‘m. Haqiqiy bosma cheklar ulushi va chiqindi hajmi noma’lum. Bu amaldagi xarajat emas, namunaviy ssenariy.',
+    recycling: 'Termoqog‘ozni oddiy makulaturaga qo‘shish tavsiya etilmaydi.',
+    sources: 'Manbalar:', fiscal: 'Fiskal statistika', paper: 'Qog‘oz narxi', ecology: 'Ekologik tavsiyalar',
+  },
+  ru: {
+    title: 'Бумажные чеки — скрытые расходы на миллиарды.',
+    intro: 'В 2025 году в Узбекистане онлайн-кассы оформили более 1,3 млрд чеков. Бумажные чеки создают дополнительные расходы и отходы.',
+    stats: [['1,3 млрд+', 'Чеков оформлено в 2025 году'], ['35,7 млрд сумов', 'Сценарий затрат на бумагу'], ['749 тонн', 'Сценарий расхода термобумаги'], ['195 000 км', 'Расчётная длина чековой ленты']],
+    note: 'Расчёт при печати всех 1,3 млрд чеков: 15 см × 80 мм, 48 г/м², 65 900 сумов за 6 рулонов по 60 м. Фактическая доля печатных чеков и объём отходов неизвестны. Это сценарий, а не измеренные расходы.',
+    recycling: 'Термочеки не рекомендуется сдавать вместе с обычной макулатурой.',
+    sources: 'Источники:', fiscal: 'Фискальная статистика', paper: 'Цена бумаги', ecology: 'Экологические рекомендации',
+  },
+  en: {
+    title: 'Paper receipts — billions in hidden costs.',
+    intro: 'In 2025, online cash registers in Uzbekistan recorded more than 1.3 billion receipts. Reliance on paper creates additional costs and waste.',
+    stats: [['1.3 billion+', 'Receipts recorded in 2025'], ['35.7 billion UZS', 'Illustrative paper cost'], ['749 tonnes', 'Illustrative thermal paper use'], ['195,000 km', 'Illustrative receipt tape length']],
+    note: 'Scenario assuming all 1.3 billion receipts are printed: 15 cm × 80 mm, 48 g/m², UZS 65,900 per six 60 m rolls. The actual printed share and waste volume are unknown. These are estimates, not measured costs.',
+    recycling: 'Thermal receipts are not recommended for ordinary paper recycling.',
+    sources: 'Sources:', fiscal: 'Fiscal statistics', paper: 'Paper price', ecology: 'Recycling guidance',
+  },
+} as const;
+
 export function LandingPage({
   signInCard,
   onContinueToApp,
@@ -219,10 +246,10 @@ export function LandingPage({
                 {t.landing.problemBadge}
               </span>
               <h2 className="text-3xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-4xl">
-                {t.landing.problemTitle}
+                {paperImpact[lang].title}
               </h2>
               <p className="text-base leading-relaxed text-[var(--text-secondary)]">
-                {t.landing.problemSub}
+                {paperImpact[lang].intro}
               </p>
             </div>
 
@@ -239,6 +266,24 @@ export function LandingPage({
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+        <div className="mt-10 rounded-[2rem] border border-[var(--border-color)] bg-[var(--bg-surface)] p-5 sm:p-8">
+          <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 lg:grid-cols-4">
+            {paperImpact[lang].stats.map(([value, label]) => (
+              <div key={label} className="min-w-0 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-subtle)] p-4">
+                <p className="break-words text-2xl font-extrabold tracking-tight text-[var(--emerald)] dark:text-[var(--mint)] sm:text-3xl">{value}</p>
+                <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{label}</p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-5 text-sm font-semibold text-[var(--text-primary)]">{paperImpact[lang].recycling}</p>
+          <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">{paperImpact[lang].note}</p>
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[var(--text-secondary)]">
+            <span>{paperImpact[lang].sources}</span>
+            <a className="underline underline-offset-4" href="https://t.me/s/fiskaltahlil/1411" target="_blank" rel="noopener noreferrer">{paperImpact[lang].fiscal}</a>
+            <a className="underline underline-offset-4" href="https://bigmart.uz/uz" target="_blank" rel="noopener noreferrer">{paperImpact[lang].paper}</a>
+            <a className="underline underline-offset-4" href="https://www.pca.state.mn.us/business-with-us/bpa-and-bps-in-thermal-paper" target="_blank" rel="noopener noreferrer">{paperImpact[lang].ecology}</a>
           </div>
         </div>
       </section>
