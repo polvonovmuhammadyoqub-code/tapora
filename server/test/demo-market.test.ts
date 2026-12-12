@@ -99,7 +99,8 @@ test('stable NFC terminal and QR use the same pairing and only the approved phon
     assert.equal((await f.call('/connect', { method: 'POST', data: { code: delivery.code, terminal: 'wrong' } })).status, 422);
     assert.equal((await f.call('/connect', { method: 'POST', data: { code: 'ABCD1234AABB', terminal: demoTerminal } })).status, 404);
     const qrPhone = await f.call('/connect', { method: 'POST', data: { code: delivery.code } });
-    const tapped = await f.call('/connect', { method: 'POST', data: { code: delivery.code, terminal: demoTerminal } });
+    const tapped = await f.call('/connect', { method: 'POST', data: { terminal: demoTerminal } });
+    assert.equal(tapped.status, 201);
     const guest: DemoGuest = await tapped.json();
     const publicPath = '/guest/' + guest.id;
     const cookie = f.proof(tapped);
@@ -136,5 +137,26 @@ test('stable NFC terminal and QR use the same pairing and only the approved phon
     assert.equal((await f.call('/connect', { method: 'POST', data: { code: renewed.code } })).status, 410);
     f.advance(4 * 60 * 60_000);
     assert.equal((await f.call('/session', { cookie: cashier })).status, 401);
+  } finally { await f.close(); }
+});
+
+
+test('code-free NFC rejects missing or ambiguous active sales and preserves cashier approval', async () => {
+  const f = await fixture();
+  try {
+    const cashier = await f.unlock();
+    const other = await f.unlock();
+    const tap = () => f.call('/connect', { method: 'POST', data: { terminal: demoTerminal } });
+    assert.equal((await tap()).status, 409);
+    const first: DemoReceipt = await (await f.call('/sales', { method: 'POST', cookie: cashier, data: input, saleKey: randomUUID() })).json();
+    const second: DemoReceipt = await (await f.call('/sales', { method: 'POST', cookie: other, data: input, saleKey: randomUUID() })).json();
+    await f.call('/sales/' + first.id + '/handoff', { method: 'POST', cookie: cashier });
+    const delivery: DemoDelivery = await (await f.call('/sales/' + second.id + '/handoff', { method: 'POST', cookie: other })).json();
+    assert.equal((await tap()).status, 409);
+    const explicit = await f.call('/connect', { method: 'POST', data: { terminal: demoTerminal, code: delivery.code } });
+    assert.equal(explicit.status, 201);
+    const guest: DemoGuest = await explicit.json();
+    assert.equal(guest.receipt, undefined);
+    assert.equal((await f.call('/guest/' + guest.id + '/claim', { method: 'POST', cookie: f.proof(explicit) })).status, 409);
   } finally { await f.close(); }
 });
