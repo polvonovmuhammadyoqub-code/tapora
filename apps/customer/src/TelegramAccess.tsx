@@ -65,18 +65,29 @@ const destination = /^(?:\/|\/claim|\/pair|\/telegram\/receipt|\/receipt\/[a-f0-
 const validSecret = /^[A-Za-z0-9_-]{43,350}$/;
 type Continuation = { path: string; fragment: string; expiresAt: number; profile: boolean };
 
-function continuationPath() {
-  const raw = sessionStorage.getItem(continuationKey);
-  sessionStorage.removeItem(continuationKey);
-  if (!raw) return '/';
+function readContinuation(): Continuation | null {
   try {
-    const item = JSON.parse(raw) as Continuation;
-    if (item.expiresAt <= Date.now() || !destination.test(item.path)) return '/';
-    if (item.path === '/' && item.profile) return '/#profile';
-    return item.path + (validSecret.test(item.fragment) ? `#t=${item.fragment}` : '');
+    const item = JSON.parse(sessionStorage.getItem(continuationKey) ?? 'null') as Continuation | null;
+    if (!item || typeof item.path !== 'string' || typeof item.fragment !== 'string' ||
+        !Number.isFinite(item.expiresAt) || item.expiresAt <= Date.now() || !destination.test(item.path)) return null;
+    return item;
   } catch {
-    return '/';
+    return null;
   }
+}
+
+// Supabase can fall back to Site URL if the callback is not allowlisted.
+// Only recover a root callback for an outstanding Telegram flow in this tab;
+// the OAuth code still requires the original PKCE verifier and backend checks.
+export function hasTelegramContinuation() {
+  return readContinuation() !== null;
+}
+
+function continuationPath() {
+  const item = readContinuation();
+  sessionStorage.removeItem(continuationKey);
+  if (!item || item.path === '/') return item?.profile ? '/#profile' : '/#wallet';
+  return item.path + (validSecret.test(item.fragment) ? `#t=${item.fragment}` : '');
 }
 
 async function startTelegram(client: SupabaseClient, fragment = '', linking = false) {
@@ -244,27 +255,28 @@ export function TelegramAuthorizePage() {
   </Shell>;
 }
 
-export function TelegramCallbackPage({ code }: { code: string | null }) {
+export function TelegramCallbackPage({ code, providerFailed = false }: { code: string | null; providerFailed?: boolean }) {
   const copy = useCopy();
   const { client, error } = useSupabaseAuth('Receipts');
   const exchanged = useRef(false);
   const [failure, setFailure] = useState(false);
 
   useEffect(() => {
-    if (!client || !code || exchanged.current) return;
+    if (!client || !code || providerFailed || exchanged.current) return;
     exchanged.current = true;
     void client.auth.exchangeCodeForSession(code).then(async (result) => {
       if (result.error || !result.data.session) throw new Error();
       await request('/me', result.data.session.access_token);
       window.location.replace(continuationPath());
     }).catch(() => setFailure(true));
-  }, [client, code]);
+  }, [client, code, providerFailed]);
 
   return <Shell section="Receipts">
     <div className="mx-auto flex w-full max-w-md justify-center">
       <TelegramCard title={copy.title}>
-        {error || failure || !code ? <Notice error>{copy.unavailable}</Notice> : <Notice>{copy.starting}</Notice>}
-        <a className="tapora-btn-secondary w-full" href="/">{copy.return}</a>
+        {error || failure || providerFailed || !code ? <Notice error>{copy.unavailable}</Notice> : <Notice>{copy.starting}</Notice>}
+        {(error || failure || providerFailed || !code) &&
+          <a className="tapora-btn-secondary w-full" href="/#wallet">{copy.return}</a>}
       </TelegramCard>
     </div>
   </Shell>;
