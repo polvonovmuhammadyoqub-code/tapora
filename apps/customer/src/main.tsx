@@ -6,7 +6,7 @@ import { ClaimView, CustomerDashboard, ReceiptDetailView } from './CustomerApp';
 import { LandingPage } from './LandingPage';
 import { ConnectHandoff, GuestHandoff, WalletHandoff } from './GuestHandoff';
 import {
-  TelegramAuthorizePage, TelegramCallbackPage, TelegramReceiptLanding, TelegramSettings, TelegramSignIn,
+  hasTelegramContinuation, TelegramAuthorizePage, TelegramCallbackPage, TelegramReceiptLanding, TelegramSettings, TelegramSignIn,
 } from './TelegramAccess';
 
 const path = location.pathname;
@@ -16,15 +16,16 @@ const handoff = /^\/handoff\/([a-f0-9-]{36})(\/save)?$/i.exec(path);
 const detailId = /^\/receipt\/([a-f0-9-]+)$/i.exec(path)?.[1];
 const telegramReceipt = path === '/telegram/receipt';
 const recovery = path === '/account/recovery';
-const callback = path === '/telegram/callback';
+const params = new URLSearchParams(location.search);
 const fragment = new URLSearchParams(location.hash.slice(1));
+const providerFailed = ['error', 'error_code', 'error_description'].some((key) => params.has(key) || fragment.has(key));
+const callback = path === '/telegram/callback' || (path === '/' && hasTelegramContinuation() &&
+  (params.has('code') || providerFailed));
 const suppliedToken = channel || telegramReceipt ? fragment.get('t') ?? '' : '';
 const qrCode = path === '/handoff' ? fragment.get('code') ?? undefined : undefined;
 if (qrCode || suppliedToken) history.replaceState(null, '', path);
-const params = new URLSearchParams(location.search);
-const code = (callback || recovery) && !params.has('error') && !params.has('error_code')
-  ? params.get('code') : null;
-if (callback || recovery) history.replaceState(null, '', path);
+const code = (callback || recovery) && !providerFailed ? params.get('code') : null;
+if (callback || recovery) history.replaceState(null, '', callback ? '/telegram/callback' : path);
 
 const isLandingEligible = !channel && !detailId && !telegramReceipt;
 
@@ -34,7 +35,7 @@ createRoot(document.getElementById('root')!).render(
   path === '/handoff' || tapId ? <AppProviders><ConnectHandoff terminalPublicId={tapId} qrCode={qrCode} /></AppProviders> :
   path === '/telegram/authorize' ? <AppProviders><TelegramAuthorizePage /></AppProviders> :
   recovery ? <PasswordRecoveryPage code={code} /> :
-  callback ? <AppProviders><TelegramCallbackPage code={code} /></AppProviders> :
+  callback ? <AppProviders><TelegramCallbackPage code={code} providerFailed={providerFailed} /></AppProviders> :
   <AuthWorkspace
     section="Receipts"
     wide

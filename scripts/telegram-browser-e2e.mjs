@@ -8,7 +8,8 @@ const useWebKit = process.env.TAPORA_E2E_WEBKIT === '1';
 const desktop = process.env.TAPORA_TELEGRAM_E2E_DESKTOP === '1';
 const port = Number(process.env.TAPORA_TELEGRAM_E2E_PORT ?? 3282);
 assert.ok(Number.isInteger(port) && port >= 1024 && port <= 65535);
-const fixture = await telegramFixture(port);
+// Exercise the Site URL fallback on Safari and the normal callback on Chromium.
+const fixture = await telegramFixture(port, useWebKit);
 let browser;
 try {
   const { api, ownerDb, origin, messages, documents, webhook } = fixture;
@@ -72,6 +73,9 @@ try {
   await customer.getByRole('heading', { name: merchant.name }).waitFor({ state: 'visible' });
   assert.match(customer.url(), new RegExp(`/receipt/${receiptId}$`));
   assert.equal(await customer.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await customer.reload();
+  await customer.getByRole('heading', { name: merchant.name }).waitFor({ state: 'visible' });
+  assert.match(customer.url(), new RegExp(`/receipt/${receiptId}$`));
 
   const deliveryPath = `/staff/pairings/${pairing.id}`;
   const pending = await api(deliveryPath, { token: cashierToken });

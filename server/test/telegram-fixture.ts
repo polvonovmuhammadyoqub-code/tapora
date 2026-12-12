@@ -18,7 +18,7 @@ type MockUser = { id: string; email?: string; subjects?: string[]; amr?: 'oauth'
 type MockMessage = { chatId: string; text: string; keyboard?: Keyboard };
 type MockDocument = { chatId: string; filename: string; pdf: Buffer };
 
-export async function telegramFixture(port: number) {
+export async function telegramFixture(port: number, fallbackToSiteUrl = false) {
   const base = readConfig();
   const dbSource = new URL(base.DATABASE_URL);
   assert.ok(local.has(dbSource.hostname) && local.has(new URL(base.SUPABASE_URL).hostname), 'Use a synthetic local stack.');
@@ -129,7 +129,7 @@ export async function telegramFixture(port: number) {
         const token = sessionFor({ id: userId, subjects: [sub], amr: 'oauth' });
         const authCode = randomSecret();
         codes.set(authCode, { token, browserChallenge: flow.browserChallenge });
-        return redirect(`${flow.redirect}?code=${authCode}`);
+        return redirect(`${fallbackToSiteUrl ? origin + '/' : flow.redirect}?code=${authCode}`);
       }
       if (url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'pkce') {
         const chunks: Buffer[] = [];
