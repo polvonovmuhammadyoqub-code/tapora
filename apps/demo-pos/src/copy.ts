@@ -55,6 +55,8 @@ const messages = {
   qr: ['Yoki QR kodni skanerlang', 'Или отсканируйте QR-код', 'Or scan the QR code'],
   code: ['Sotuv kodi', 'Код покупки', 'Checkout code'],
   codeHint: ['Kassada koʻrsatilgan sotuv kodini kiriting.', 'Введите код покупки с экрана кассы.', 'Enter the checkout code shown at the register.'],
+  nfcQuickHint: ['Kassada chek yuborishni boshlang. Bitta faol savdo bo‘lsa, telefon avtomatik ulanadi. Zarur bo‘lsa sotuv kodini kiriting.', 'Начните передачу чека на кассе. При одной активной продаже телефон подключится автоматически. При необходимости введите код.', 'Start receipt delivery at the register. With one active sale the phone connects automatically. Enter the checkout code if needed.'],
+  nfcSelectSale: ['Bitta faol chek topilmadi. Kassada NFC yuborishni boshlang yoki sotuv kodini kiriting.', 'Нет одной активной передачи. Начните передачу NFC на кассе или введите код покупки.', 'No unique active receipt. Start NFC delivery at the register or enter the checkout code.'],
   connect: ['Chekni ulash', 'Подключиться', 'Connect for receipt'],
   check: ['Telefon tasdiq kodi', 'Код подтверждения с телефона', 'Phone confirmation code'],
   show: ['Shu kodni kassirga ko‘rsating.', 'Покажите этот код кассиру.', 'Show this code to the cashier.'],
