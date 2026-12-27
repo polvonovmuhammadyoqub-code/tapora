@@ -38,13 +38,33 @@ type ExperienceCopy = {
   copyNumber: string;
   copied: string;
   copyError: string;
+  pilot: string;
+  openWallet: string;
+  facts: readonly string[];
+  liveTitle: string;
+  liveBody: string;
+  liveTill: string;
+  livePhone: string;
+  staff: string;
+  privacy: string;
+  cafe: string;
 };
 
 export const landingExperienceCopy = {
   uz: {
+    pilot: 'O‘zbekistonda pilot bosqichida',
+    openWallet: 'Hamyonni ochish',
+    facts: ['Ilova o‘rnatish shart emas', 'NFC yoki QR kod', 'Chek PDF shaklida ham'],
+    liveTitle: 'Demo do‘konda o‘zingiz sinang',
+    liveBody: 'Kompyuterda demo kassani oching, mahsulot tanlang va chekni yuboring. So‘ng telefoningizda chek sahifasini oching.',
+    liveTill: '1. Demo kassani ochish',
+    livePhone: '2. Telefonda chekni olish',
+    staff: 'Xodimlar uchun kirish',
+    privacy: 'Maxfiylik',
+    cafe: 'Namuna kafesi',
     navigation: 'Tapora haqida',
     how: 'Qanday ishlaydi',
-    pricing: 'Narxlar',
+    pricing: 'Qurilma',
     business: 'Biznes uchun',
     storyTitle: 'Tapora qanday ishlaydi?',
     storyIntro: 'Bir tegish. Raqamli chek. Barcha xaridlaringiz bir joyda.',
@@ -87,9 +107,19 @@ export const landingExperienceCopy = {
     copyError: 'Nusxalab bo‘lmadi. Raqamni belgilab, qo‘lda nusxalang.',
   },
   ru: {
+    pilot: 'Пилотный запуск в Узбекистане',
+    openWallet: 'Открыть кошелёк',
+    facts: ['Без установки приложения', 'NFC или QR-код', 'Чек можно скачать в PDF'],
+    liveTitle: 'Попробуйте сами в демо-магазине',
+    liveBody: 'Откройте демо-кассу на компьютере, выберите товары и отправьте чек. Затем откройте страницу чека на телефоне.',
+    liveTill: '1. Открыть демо-кассу',
+    livePhone: '2. Получить чек на телефоне',
+    staff: 'Вход для сотрудников',
+    privacy: 'Конфиденциальность',
+    cafe: 'Демо-кафе',
     navigation: 'О Tapora',
     how: 'Как это работает',
-    pricing: 'Цены',
+    pricing: 'Устройство',
     business: 'Для бизнеса',
     storyTitle: 'Как работает Tapora?',
     storyIntro: 'Одно касание. Цифровой чек. Все покупки в одном месте.',
@@ -132,9 +162,19 @@ export const landingExperienceCopy = {
     copyError: 'Не удалось скопировать. Выделите номер и скопируйте его вручную.',
   },
   en: {
+    pilot: 'Pilot stage in Uzbekistan',
+    openWallet: 'Open wallet',
+    facts: ['No app to install', 'NFC or QR code', 'Download the receipt as a PDF'],
+    liveTitle: 'Try it yourself in the demo store',
+    liveBody: 'Open the demo till on a computer, pick products and send the receipt. Then open the receipt page on your phone.',
+    liveTill: '1. Open the demo till',
+    livePhone: '2. Get the receipt on a phone',
+    staff: 'Staff sign-in',
+    privacy: 'Privacy',
+    cafe: 'Sample café',
     navigation: 'Explore Tapora',
     how: 'How it works',
-    pricing: 'Pricing',
+    pricing: 'Device',
     business: 'For business',
     storyTitle: 'How Tapora works',
     storyIntro: 'One tap. A digital receipt. All your purchases in one place.',

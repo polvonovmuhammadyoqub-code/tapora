@@ -11,7 +11,9 @@
 
 The landing tour uses native scroll and a sticky frame. A single animation-frame callback maps the scroll position to device and phone transforms, text opacity and screen progress. It uses an ordered list for the five explanations and shows them in sequence when reduced motion or a short viewport calls for the static layout. The checkout and receipt screens are illustrative. The sample receipt is non-fiscal and the points balance is simulated.
 
-Navigation anchors are `#how-it-works`, `#pricing` and `#business`. The pricing and business buttons open the same contact dialog. Confirmed prices can be passed to `TaporaNfcSections` as optional `deviceTiyin` and `monthlyTiyin` values. With no prices configured, the page shows the inquiry action. All display copy is available in Uzbek, Russian and English.
+The hero shows the Tapora NFC device and a sample receipt, built from the same artwork as the scroll tour. It offers two actions: open the wallet and connect a store. Staff workspaces are linked from the footer.
+
+Navigation anchors are `#how-it-works`, `#pricing`, `#business` and `#connect`. The pricing and connect buttons open the same contact dialog. Confirmed prices can be passed to `TaporaNfcSections` as optional `deviceTiyin` and `monthlyTiyin` values. With no prices configured, the page shows the inquiry action. All display copy is available in Uzbek, Russian and English.
 
 ## Visual verification
 

@@ -139,7 +139,7 @@ export function ReceiptDetailView({
   accessToken: string;
   id: string;
 }) {
-  const { t, money, dateTime } = useI18n();
+  const { t, money, dateTime, label } = useI18n();
   const [rev, setRev] = useState(0);
   const { data, error } = useResource<CustomerReceiptDetail>(`/customer/receipts/${id}`, accessToken, rev);
   const { data: cats } = useResource<Paged<SpendingCategoryRef>>('/customer/categories?page=1&limit=99', accessToken);
@@ -231,7 +231,7 @@ export function ReceiptDetailView({
                 <h2 className="mt-1 text-2xl font-bold">{data.merchantName}</h2>
                 <p className="mt-1 text-sm text-[#F7F5EF]/85">{data.storeName}</p>
                 <p className="mt-0.5 text-xs text-[#F7F5EF]/70">
-                  {dateTime(data.occurredAt)} · UZT · {data.paymentMethod}
+                  {dateTime(data.occurredAt)} · {label(data.paymentMethod)}
                 </p>
               </div>
               <NonFiscal />
@@ -315,7 +315,7 @@ export function CustomerDashboard({
   userEmail?: string;
   telegramSettings?: ReactNode;
 }) {
-  const { t, money, moneyBig, dateTime, shortDate } = useI18n();
+  const { t, money, moneyBig, dateTime, shortDate, label } = useI18n();
   const { mode, setMode } = useTheme();
   const [tab, setTab] = useState<PrimaryCustomerTab>(location.hash === '#profile' ? 'profile' : location.hash === '#wallet' ? 'wallet' : 'home');
   const [walletView, setWalletView] = useState<WalletSubView>('list');
@@ -618,7 +618,7 @@ export function CustomerDashboard({
 
           {receiptsPage && list.length > 0 && (
             <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-              <section className="tapora-surface rounded-3xl p-5 sm:p-6 space-y-4">
+              <section className="tapora-surface min-w-0 rounded-3xl p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-lg font-bold">{t.customer.recentReceipts}</h2>
                   <button
@@ -642,7 +642,7 @@ export function CustomerDashboard({
                             {r.merchantName}
                           </a>
                           <p className="truncate text-xs text-[var(--text-muted)]">
-                            {r.storeName} · {dateTime(r.occurredAt)} · {r.paymentMethod}
+                            {r.storeName} · {dateTime(r.occurredAt)} · {label(r.paymentMethod)}
                             {r.category ? ` · ${r.category.name}` : ''}
                           </p>
                         </div>
@@ -656,7 +656,7 @@ export function CustomerDashboard({
                 </ul>
               </section>
 
-              <section className="tapora-surface rounded-3xl p-5 sm:p-6 space-y-4">
+              <section className="tapora-surface min-w-0 rounded-3xl p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="text-lg font-bold">{t.customer.analytics}</h2>
                   <button
@@ -757,7 +757,7 @@ export function CustomerDashboard({
                   >
                     <option value="">{t.cashier.paymentMethod}: {t.all}</option>
                     {(['CASH', 'CARD', 'TRANSFER', 'WALLET', 'OTHER', 'UNKNOWN'] as PaymentMethod[]).map((pm) => (
-                      <option key={pm} value={pm}>{pm}</option>
+                      <option key={pm} value={pm}>{label(pm)}</option>
                     ))}
                   </select>
                   <div className="flex gap-2">
@@ -798,7 +798,7 @@ export function CustomerDashboard({
                             <a href={`/receipt/${r.id}`} className="block truncate text-base font-bold text-[var(--text-primary)] hover:text-[var(--emerald)] hover:underline dark:hover:text-[var(--mint)]">
                               {r.merchantName}
                             </a>
-                            <p className="text-xs text-[var(--text-muted)]">{r.storeName} · {r.paymentMethod}</p>
+                            <p className="text-xs text-[var(--text-muted)]">{r.storeName} · {label(r.paymentMethod)}</p>
                           </div>
                           <NonFiscal />
                         </div>
@@ -954,7 +954,7 @@ export function CustomerDashboard({
                 <ul className="mt-1 space-y-1">
                   {profile.memberships.map((m) => (
                     <li key={m.merchantId} className="text-xs font-semibold">
-                      {m.merchantName} · {m.role}
+                      {m.merchantName} · {label(m.role)}
                     </li>
                   ))}
                 </ul>

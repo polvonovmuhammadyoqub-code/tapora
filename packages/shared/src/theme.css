@@ -249,10 +249,24 @@ button:disabled { cursor: not-allowed; opacity: 0.52; }
     color: var(--mint);
   }
 
-  .tapora-hero-card .receipt-tag {
+  .tapora-hero-card .receipt-tag,
+  .tapora-on-dark .receipt-tag {
     background: rgba(52, 211, 153, 0.16);
     border: 1px solid rgba(52, 211, 153, 0.32);
     color: #34D399;
+  }
+
+  .tapora-check-code {
+    display: block;
+    border-radius: 1.25rem;
+    background: var(--bg-emerald-soft);
+    padding: 1.25rem 0.75rem;
+    font-size: clamp(2rem, 11vw, 2.75rem);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.06em;
+    line-height: 1;
+    color: var(--emerald);
   }
 }
 

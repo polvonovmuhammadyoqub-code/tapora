@@ -55,6 +55,16 @@ test('liveness survives DB loss and readiness requires the migrated schema', asy
       const base = `http://127.0.0.1:${address.port}`;
       const liveness = await fetch(base + '/livez');
       assert.equal(liveness.status, 200);
+      const html = { Accept: 'text/html,*/*;q=0.8' };
+      const missing = await fetch(base + '/no-such-page', { headers: html });
+      assert.equal(missing.status, 404);
+      assert.match(missing.headers.get('content-type') ?? '', /^text\/html/);
+      assert.equal((await fetch(base + '/privacy', { headers: html })).status, 200);
+      for (const path of ['/api/no-such-route', '/assets/no-such-file.js']) {
+        const reply = await fetch(base + path, { headers: html });
+        assert.equal(reply.status, 404);
+        assert.equal((await reply.json()).error.code, 'NOT_FOUND');
+      }
       const readiness = await fetch(base + '/healthz');
       assert.equal(readiness.status, healthy ? 200 : 503);
       assert.equal(readiness.headers.get('cache-control'), 'no-store');

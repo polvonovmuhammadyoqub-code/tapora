@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /admin/
+Disallow: /agent/
+Disallow: /cashier/
+Disallow: /handoff
+Disallow: /receipt/
+Disallow: /tap/

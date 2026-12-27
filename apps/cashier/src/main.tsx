@@ -95,7 +95,7 @@ function Countdown({ expiresAt }: { expiresAt: string }) {
 }
 
 function CashierPos({ token }: { token: string }) {
-  const { t, money } = useI18n();
+  const { t, money, label } = useI18n();
   const online = useOnlineStatus();
   const { data: terminals, error: terminalError } = useResource<TerminalInfo[]>('/terminals', token);
   const [selectedTerminal, setSelectedTerminal] = useState('');
@@ -465,7 +465,7 @@ function CashierPos({ token }: { token: string }) {
                           : 'border-[var(--border-color)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
                       }`}
                     >
-                      {cat === 'ALL' ? t.cashier.allCategories : cat}
+                      {cat === 'ALL' ? t.cashier.allCategories : label(cat)}
                     </button>
                   ))}
                 </div>
@@ -481,7 +481,7 @@ function CashierPos({ token }: { token: string }) {
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold">{item.name}</p>
                         <p className="text-[11px] text-[var(--text-muted)]">
-                          {item.sku || item.category}
+                          {item.sku || label(item.category)}
                         </p>
                       </div>
                       <span className="tabular-nums shrink-0 text-xs font-extrabold text-[var(--emerald)] dark:text-[var(--mint)]">
@@ -602,7 +602,7 @@ function CashierPos({ token }: { token: string }) {
                           : 'border-[var(--border-color)] text-[var(--text-secondary)]'
                       }`}
                     >
-                      {opt}
+                      {label(opt)}
                     </button>
                   ))}
                 </div>
@@ -725,7 +725,7 @@ function CashierPos({ token }: { token: string }) {
                       <div className="min-w-0">
                         <p className="truncate font-mono font-semibold">{item.externalSaleId}</p>
                         <p className="text-[11px] text-[var(--text-muted)]">
-                          {item.paymentMethod} · {item.itemCount} {t.cashier.itemsSuffix}
+                          {label(item.paymentMethod)} · {item.itemCount} {t.cashier.itemsSuffix}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -766,9 +766,6 @@ createRoot(document.getElementById('root')!).render(
     allowEmailRegistration={Boolean(invitation)}
     registrationPath="/cashier/"
     wide
-    hintEmail="cashier@tapora.test"
-    title="Kassa POS"
-    description="Sotuvlarni qayd eting va mijozlarga QR yoki NFC orqali nofiskal raqamli cheklarni uzating."
   >
     {(session) => invitation ? <CashierInvitation invitation={invitation} accessToken={session.access_token} />
       : <CashierPos token={session.access_token} />}

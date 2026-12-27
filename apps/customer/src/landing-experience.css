@@ -1,4 +1,4 @@
-#how-it-works, #pricing, #business { scroll-margin-top: 1rem; }
+#how-it-works, #pricing, #business, #connect { scroll-margin-top: 1rem; }
 
 .tapora-landing-jumps a {
   display: inline-flex;
@@ -14,6 +14,62 @@
 .tapora-landing-jumps a:hover { color: #dcc18a; }
 @media (min-width: 821px) {
   .tapora-landing-jumps a { padding-inline: .7rem; font-size: .875rem; }
+}
+
+/* Hero */
+.tapora-hero {
+  background: radial-gradient(ellipse 60rem 44rem at 78% 58%, #1d5a45, #0d3327 45%, #071b16 82%);
+}
+.tapora-btn-on-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  border-radius: 999px;
+  border: 1px solid #f7f5ef4d;
+  color: #f7f5ef;
+  font-weight: 600;
+  transition: border-color 150ms, background-color 150ms;
+}
+.tapora-btn-on-dark:hover { border-color: #dcc18a; background: #ffffff12; }
+.tapora-hero-device {
+  --tour-step-opacity: 1;
+  --tour-phone-opacity: 1;
+  --tour-tile-x: 14%;
+  --tour-tile-y: 34%;
+  --tour-tile-scale: .84;
+  --tour-phone-x: -72%;
+  --tour-phone-y: -4%;
+  --tour-phone-scale: 1.12;
+  --tour-phone-rotation: -7deg;
+  position: relative;
+  height: clamp(24rem, 48vw, 41rem);
+}
+.tapora-hero-device .tapora-tour-phone { animation: taporaHeroTap 5.5s ease-in-out infinite; }
+.tapora-hero-pulse {
+  position: absolute;
+  top: 74%;
+  left: 60%;
+  width: 34%;
+  aspect-ratio: 2;
+  translate: -50% -50%;
+  border: 2px solid #7ff0bd;
+  border-radius: 50%;
+  opacity: 0;
+  animation: taporaHeroPulse 5.5s ease-out infinite;
+}
+/* The phone dips toward the tile, then the tile answers with a ring. */
+@keyframes taporaHeroTap { 0%, 100% { margin-top: 0; } 38%, 52% { margin-top: 1.4rem; } }
+@keyframes taporaHeroPulse {
+  0%, 38% { opacity: 0; transform: scale(.55); }
+  44% { opacity: .75; }
+  72%, 100% { opacity: 0; transform: scale(1.5); }
+}
+@media (max-width: 1023px) {
+  .tapora-hero-device { height: 27rem; margin-top: 1.5rem; --tour-phone-x: -40%; --tour-phone-y: 1%; }
+  .tapora-hero-device .tapora-tour-phone { width: 10.8rem; }
+  .tapora-hero-device .tapora-tour-screen { font-size: .6rem; }
+  .tapora-hero-device .tapora-tour-tile { width: min(92%, 25rem); }
 }
 
 .tapora-tour-track {
@@ -386,6 +442,7 @@
   font-weight: 650;
 }
 .tapora-nfc-gallery {
+  margin-top: .75rem;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: .42rem;

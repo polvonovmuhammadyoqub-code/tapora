@@ -14,6 +14,10 @@ const LOCALE_MAP: Record<Lang, string> = {
   en: 'en-GB',
 };
 
+// Chromium ships without Uzbek locale data. Russian grouping and decimals match the Uzbek conventions.
+const NUMBER_LOCALE: Record<Lang, string> = { ...LOCALE_MAP, uz: 'ru-RU' };
+const UZ_MONTHS = ['yan', 'fev', 'mar', 'apr', 'may', 'iyn', 'iyl', 'avg', 'sen', 'okt', 'noy', 'dek'];
+
 const CURRENCY_SUFFIX: Record<Lang, string> = {
   uz: 'soʻm',
   ru: 'сум',
@@ -118,7 +122,6 @@ const translations = {
     landing: {
       heroHeadline: 'Bir teginish. Barcha cheklaringiz.',
       heroSub: 'Telefoningizni NFC qurilmaga yaqinlashtiring va xarid chekingizni bir zumda raqamli hamyoningizga oling.',
-      scrollHint: 'Pastga aylantiring',
       problemBadge: 'Muammo',
       problemTitle: 'Qog‘oz cheklar — milliardlab yashirin xarajat.',
       problemSub: '2025-yilda O‘zbekistonda onlayn kassalarda 1,3 mlrd dan ortiq chek rasmiylashtirilgan (Fiskal tahlillar, 01.01.2026). Barcha 1,3 mlrd chek qog‘ozda bosilsa, qog‘oz xarajati taxminan 35,7 mlrd so‘mni tashkil etadi.',
@@ -129,14 +132,6 @@ const translations = {
         { title: 'Xaridorlar xarajatlarini kuzatishda qiynaladi', desc: 'Qog‘oz cheklardan oylik xarajatlarni jamlash, kategoriyalash va tahlil qilish deyarli imkonsiz.' },
         { title: '749 tonna potensial termoqog‘oz sarfi', desc: '1,3 mlrd chek × 15 sm × 80 mm, 48 g/m² farazi. Termoqog‘oz oddiy makulaturaga mos kelmasligi mumkin. Haqiqiy bosilgan cheklar ulushi noma’lum.' },
       ],
-      solutionBadge: 'Yechim',
-      solutionTitle: 'Qog‘ozsiz kelajak. Tapora bilan.',
-      solutionSub: 'Asl fiskal POS jarayonini o‘zgartirmagan holda, xarid chekingizning aniq va tartibli raqamli nusxasini telefoningizga oling.',
-      solutionSteps: [
-        { num: '01', title: 'Xarid qiling.', desc: 'Kassir savdoni yakunlaydi; TAPORA butun tiyin aniqligidagi nofiskal raqamli chek nusxasini yaratadi.' },
-        { num: '02', title: 'Telefoningizni NFC qurilmaga yaqinlashtiring yoki QR kodni skanerlang.', desc: 'Har bir tranzaksiya uchun 5 daqiqalik bir martalik shifrlangan havola yoki QR kod beriladi.' },
-        { num: '03', title: 'Chekingiz raqamli hamyoningizga saqlanadi.', desc: 'Tizimga kirgach chek bir zumda hamyoningizda paydo bo‘ladi — PDF, tahlil va kafolat nazorati tayyor.' },
-      ],
       demoBadge: 'Interaktiv namoyish · Haqiqiy tranzaksiya emas',
       demoTitle: 'Bir teginishda chek qabul qilish jarayoni',
       demoSub: 'Quyidagi namoyish orqali NFC yoki QR yordamida chekning terminaldan hamyonga qanday o‘tishini sinab ko‘ring.',
@@ -146,10 +141,10 @@ const translations = {
       demoTriggerQr: 'QR kodni skanerlash',
       demoReset: 'Qayta ko‘rish',
       demoStepIdle: 'Terminal tayyor — tugmani bosing',
-      demoStepConnecting: 'NFC / QR kriptografik token tekshirilmoqda…',
+      demoStepConnecting: 'Bir martalik kod tekshirilmoqda…',
       demoStepConfirmed: 'Chek olindi ✓',
       demoStepWallet: 'Hamyoningizga saqlandi',
-      demoTerminalLabel: 'Tapora NFC Terminal · Chorsu Market',
+      demoTerminalLabel: 'Tapora NFC',
       customersBadge: 'Xaridorlar uchun',
       customersTitle: 'Barcha cheklaringiz. Bitta hamyonda.',
       customersSub: 'Moliyaviy intizom, kafolat eslatmalari va tezkor qidiruv — barchasi mobil bank darajasidagi interfeysda.',
@@ -157,25 +152,26 @@ const translations = {
         { title: 'Raqamli chek hamyoni', desc: 'Har bir xarid to‘liq mahsulotlar ro‘yxati, to‘lov turi va sana bilan saqlanadi.' },
         { title: 'Cheklar tarixi va tezkor qidiruv', desc: 'Do‘kon, mahsulot nomi, sana yoki to‘lov usuli bo‘yicha bir zumda toping.' },
         { title: 'Xarajatlar tahlili', desc: 'Kategoriyalar bo‘yicha sof xarajat, qaytarishlar va oylik dinamikani kuzating.' },
-        { title: 'Kafolat muddati nazorati', desc: 'Texnika va muhim xaridlar uchun kafolat muddatini chek qatoriga biriktiring.' },
-        { title: 'PDF yuklab olish', desc: 'Istalgan saqlangan chekning aniq PDF nusxasini serverdan yuklab oling.' },
+        { title: 'Kafolat muddati nazorati', desc: 'Texnika va muhim xaridlar uchun kafolat muddatini chekdagi mahsulotga biriktiring.' },
+        { title: 'PDF yuklab olish', desc: 'Istalgan saqlangan chekning PDF nusxasini yuklab oling.' },
         { title: 'Xarid ro‘yxatlari', desc: 'Keyingi bozorlik va kundalik xaridlar uchun qulay ro‘yxatlar tuzing.' },
         { title: 'Oila bilan ulashish', desc: 'Alohida cheklarni rozilik asosida 30 kunlik muddatga oila aʼzolaringizga ulashing.' },
         { title: 'Keshbek va sodiqlik (Pilot simulyatsiya)', desc: 'Pilot savdo nuqtalarida hisoblangan ballar va takliflar — namoyish rejimida.' },
       ],
       businessesBadge: 'Biznes uchun',
       businessesTitle: 'Biznesingiz uchun aqlli yechim.',
-      businessesSub: 'Filiallar, kassa xodimlari, katalog, ombor va savdo tahlilini bitta zamonaviy B2B boshqaruv panelida yuriting.',
+      businessesSub: 'Filiallar, kassa xodimlari, katalog, ombor va savdo tahlilini bitta boshqaruv panelida yuriting.',
       businessFeatures: [
-        { title: 'Raqamli chek generatsiyasi', desc: 'Idempotent API orqali kassa POS tizimidan tezkor nofiskal chek yaratish.' },
+        { title: 'Raqamli chek generatsiyasi', desc: 'Har bir savdo uchun raqamli chek nusxasi avtomatik tayyor bo‘ladi.' },
         { title: 'Qog‘oz sarfini kamaytirish imkoniyati', desc: 'Mijozga qo‘shimcha nusxa o‘rniga NFC yoki QR raqamli chek taqdim eting.' },
         { title: 'Savdo tahlili va eksport', desc: 'Kunlik, haftalik, oylik va yillik tushum hamda Excel/PDF hisobotlar.' },
         { title: 'Filial va kassa boshqaruvi', desc: 'Filiallar ochish, faollashtirish va kassirlarni filiallarga biriktirish.' },
-        { title: 'Mahsulot katalogi va ombor', desc: 'SKU katalog, narxlar va qoldiq harakatlarini atomar tarzda qayd etish.' },
+        { title: 'Mahsulot katalogi va ombor', desc: 'Mahsulotlar, narxlar va ombor qoldig‘ini bitta joyda yuriting.' },
         { title: 'Mijozlar sodiqligi (Pilot)', desc: 'Ball va keshbek qoidalari hamda hamkorlik takliflarini sozlash.' },
       ],
       businessCta: 'Biznes panelini ochish',
       comparisonBadge: 'Taqqoslash',
+      comparisonPaper: 'Qogʻoz',
       comparisonTitle: 'Anʼanaviy cheklar va Tapora',
       comparisonTraditionalTitle: 'Anʼanaviy tizim',
       comparisonTraditional: [
@@ -200,28 +196,27 @@ const translations = {
         },
         {
           q: 'Tapora qanday ishlaydi?',
-          a: 'Kassir Kassa POS orqali sotuvni qayd etadi va 5 daqiqalik bir martalik QR kod yoki NFC ulanish havolasini beradi. Xaridor hisobiga kirib chekni tasdiqlaganida, chek WebSocket orqali bir zumda uning raqamli hamyoniga tushadi.',
+          a: 'Kassir Kassa POS orqali sotuvni qayd etadi va 5 daqiqalik bir martalik QR kod yoki NFC ulanish havolasini beradi. Xaridor telefonini tekkizadi yoki kodni skanerlaydi, telefonidagi kodni kassirga ko‘rsatadi va chekni ko‘radi. Hisobiga kirsa, chek hamyonida saqlanadi.',
         },
         {
           q: 'NFC bo‘lmagan telefonlarda ishlaydimi?',
-          a: 'Ha. Agar telefonda NFC bo‘lmasa yoki iOS/Android brauzeridan foydalansangiz, kassir ekranidagi QR kodni skanerlash yoki bir martalik ulanish havolasini /pair sahifasiga kiritish orqali chekni to‘liq qabul qilishingiz mumkin.',
+          a: 'Ha. Telefonda NFC bo‘lmasa, kassir ekranidagi QR kodni kamera bilan skanerlang. Ilova o‘rnatish shart emas, chek brauzerda ochiladi.',
         },
         {
           q: 'Cheklar qayerda saqlanadi?',
-          a: 'Barcha saqlangan cheklar xavfsiz PostgreSQL maʼlumotlar bazasida, qatʼiy foydalanuvchi izolyatsiyasi ostida saqlanadi. Har bir chek faqat uni birinchi bo‘lib qabul qilgan egasigagina ko‘rinadi.',
+          a: 'Saqlangan cheklar Tapora’ning himoyalangan bazasida turadi. Hamyoningizdagi chekni siz va uni chiqargan do‘kon ko‘radi. Xohlasangiz, alohida chekni oila aʼzongizga ulashasiz.',
         },
         {
           q: 'Bizneslar Tapora’dan qanday foydalanadi?',
-          a: 'Savdo tarmoqlari Biznes paneli (/merchant/) orqali tushum va to‘lov turlari tahlilini ko‘radi, filiallar va kassirlarni boshqaradi, mahsulot katalogi va omborni yuritadi hamda PDF/Excel hisobotlarni yuklab oladi.',
+          a: 'Do‘kon egasi va menejerlar Biznes paneli orqali tushum va to‘lov turlari tahlilini ko‘radi, filiallar va kassirlarni boshqaradi, mahsulot katalogi va omborni yuritadi hamda PDF/Excel hisobotlarni yuklab oladi.',
         },
         {
           q: 'Tapora xavfsizmi?',
-          a: 'Ha. Har bir uzatish 32 baytli kriptografik token (serverda faqat SHA-256 xesh saqlanadi) va 5 daqiqalik amal qilish muddati bilan himoyalangan. Barcha inson kirishlari Supabase Auth orqali tekshiriladi va rol asosida cheklanadi.',
+          a: 'Ha. Har bir chek uchun bir martalik kod beriladi va u 5 daqiqadan keyin ishlamaydi. Hamyonga faqat o‘z hisobingiz orqali kirasiz, do‘kon xodimlari esa faqat o‘z ishiga tegishli bo‘limlarni ko‘radi.',
         },
       ],
       finalTitle: 'Raqamli kelajakka bir teginish.',
       finalSub: 'Cheklaringizni bir joyda saqlang yoki savdo nuqtangizni zamonaviy raqamli tajribaga o‘tkazing.',
-      finalWalletBtn: 'Hamyonni ochish',
       finalBusinessBtn: 'Biznes uchun Tapora',
     },
     customer: {
@@ -593,7 +588,6 @@ const translations = {
     landing: {
       heroHeadline: 'Одно касание. Все ваши чеки.',
       heroSub: 'Поднесите смартфон к NFC-устройству и мгновенно получите цифровой чек покупки прямо в ваш кошелёк.',
-      scrollHint: 'Листайте вниз',
       problemBadge: 'Проблема',
       problemTitle: 'Бумажные чеки — скрытые расходы на миллиарды.',
       problemSub: 'В 2025 году онлайн-кассы Узбекистана оформили более 1,3 млрд чеков (Fiskal tahlillar, 01.01.2026). При печати всех 1,3 млрд чеков расчётные затраты на бумагу составят 35,7 млрд сумов.',
@@ -604,14 +598,6 @@ const translations = {
         { title: 'Сложно вести учёт расходов', desc: 'Собирать, сортировать и анализировать траты по разрозненным бумажным квитанциям практически невозможно.' },
         { title: '749 тонн потенциального расхода термобумаги', desc: 'Расчёт: 1,3 млрд чеков × 15 см × 80 мм, 48 г/м². Термобумага может не подходить для обычной переработки. Фактическая доля печатных чеков неизвестна.' },
       ],
-      solutionBadge: 'Решение',
-      solutionTitle: 'Будущее без бумаги. С Tapora.',
-      solutionSub: 'Получайте точную цифровую копию каждого чека на смартфон, сохраняя привычный фискальный процесс кассы.',
-      solutionSteps: [
-        { num: '01', title: 'Совершите покупку.', desc: 'Касса фиксирует продажу; TAPORA формирует детализированную нефискальную копию с точностью до тийина.' },
-        { num: '02', title: 'Поднесите телефон к NFC или отсканируйте QR.', desc: 'Для каждой покупки создаётся одноразовый 5-минутный зашифрованный токен передачи.' },
-        { num: '03', title: 'Чек сохраняется в цифровом кошельке.', desc: 'После входа в аккаунт чек мгновенно появляется у вас — готовый к PDF, аналитике и гарантии.' },
-      ],
       demoBadge: 'Интерактивное демо · Не реальная транзакция',
       demoTitle: 'Как чек переходит с кассы в кошелёк',
       demoSub: 'Нажмите кнопку ниже, чтобы увидеть демонстрацию передачи чека по NFC или QR-коду.',
@@ -621,10 +607,10 @@ const translations = {
       demoTriggerQr: 'Сканировать QR',
       demoReset: 'Повторить демо',
       demoStepIdle: 'Терминал готов — нажмите кнопку',
-      demoStepConnecting: 'Проверка одноразового NFC / QR токена…',
+      demoStepConnecting: 'Проверяем одноразовый код…',
       demoStepConfirmed: 'Чек получен ✓',
       demoStepWallet: 'Сохранено в кошелёк',
-      demoTerminalLabel: 'Tapora NFC Терминал · Chorsu Market',
+      demoTerminalLabel: 'Tapora NFC',
       customersBadge: 'Для покупателей',
       customersTitle: 'Все ваши чеки. В одном кошельке.',
       customersSub: 'Контроль расходов, гарантийные записи и быстрый поиск — в интерфейсе уровня современного мобильного банка.',
@@ -633,24 +619,25 @@ const translations = {
         { title: 'История и умный поиск', desc: 'Фильтрация по магазину, товару, дате, категории и способу оплаты.' },
         { title: 'Аналитика расходов', desc: 'Чистые траты по категориям, возвраты и наглядные графики динамики.' },
         { title: 'Управление гарантиями', desc: 'Привязывайте сроки гарантии и серийные номера к конкретным позициям чека.' },
-        { title: 'Скачивание PDF', desc: 'Мгновенная генерация и загрузка детализированного PDF с сервера.' },
+        { title: 'Скачивание PDF', desc: 'Скачивайте PDF-копию любого сохранённого чека.' },
         { title: 'Списки покупок', desc: 'Создавайте списки перед походом в магазин и отмечайте купленное.' },
         { title: 'Семейный доступ', desc: 'Делитесь отдельными чеками с членами семьи по согласию на 30 дней.' },
-        { title: 'Кешбэк и лояльность (Пилотная симуляция)', desc: 'Начисление пилотных баллов и просмотр акций партнёров в тестовом контуре.' },
+        { title: 'Кешбэк и лояльность (Пилотная симуляция)', desc: 'Начисление пилотных баллов и просмотр акций партнёров в тестовом режиме.' },
       ],
       businessesBadge: 'Для бизнеса',
       businessesTitle: 'Умное решение для вашего бизнеса.',
-      businessesSub: 'Управляйте продажами, филиалами, кассирами, каталогом, складом и аналитикой в единой B2B-панели.',
+      businessesSub: 'Управляйте продажами, филиалами, кассирами, каталогом, складом и аналитикой в единой панели.',
       businessFeatures: [
-        { title: 'Генерация цифровых чеков', desc: 'Идемпотентный приём продаж с кассы с точным расчётом позиций и итогов.' },
+        { title: 'Генерация цифровых чеков', desc: 'Цифровая копия чека готовится автоматически для каждой продажи.' },
         { title: 'Снижение расхода бумаги', desc: 'Передавайте цифровые копии по NFC или QR вместо печати дополнительных дубликатов.' },
         { title: 'Аналитика продаж и экспорт', desc: 'Выручка за день, неделю, месяц и год с выгрузкой в Excel (.xlsx) и PDF.' },
         { title: 'Филиалы и кассиры', desc: 'Контроль активности филиалов и назначение прав доступа кассирам.' },
-        { title: 'Каталог и склад', desc: 'Управление SKU, ценами и атомарным учётом остатков по филиалам.' },
+        { title: 'Каталог и склад', desc: 'Товары, цены и остатки по филиалам в одном месте.' },
         { title: 'Лояльность клиентов (Пилот)', desc: 'Настройка правил начисления баллов и партнёрских предложений.' },
       ],
       businessCta: 'Открыть панель бизнеса',
       comparisonBadge: 'Сравнение',
+      comparisonPaper: 'Бумага',
       comparisonTitle: 'Традиционные чеки vs Tapora',
       comparisonTraditionalTitle: 'Обычная система',
       comparisonTraditional: [
@@ -675,28 +662,27 @@ const translations = {
         },
         {
           q: 'Как работает Tapora?',
-          a: 'Кассир оформляет продажу в Кассе POS и формирует 5-минутный одноразовый QR-код или NFC-ссылку. Покупатель подтверждает получение в своём аккаунте, и чек мгновенно появляется в кошельке через WebSocket.',
+          a: 'Кассир оформляет продажу в Кассе POS и формирует 5-минутный одноразовый QR-код или NFC-ссылку. Покупатель подносит телефон или сканирует код, показывает кассиру код с экрана и видит чек. После входа в аккаунт чек сохраняется в кошельке.',
         },
         {
           q: 'Работает ли на телефонах без NFC?',
-          a: 'Да. На любом смартфоне без NFC достаточно отсканировать QR-код на экране кассы или ввести одноразовую ссылку/код на странице /pair.',
+          a: 'Да. Если в телефоне нет NFC, отсканируйте камерой QR-код на экране кассы. Приложение не нужно: чек откроется в браузере.',
         },
         {
           q: 'Где хранятся чеки?',
-          a: 'Чеки надёжно хранятся в базе данных PostgreSQL со строгой изоляцией по владельцу. Доступ к конкретному чеку имеет только тот пользователь, который первым забрал токен.',
+          a: 'Сохранённые чеки лежат в защищённой базе Tapora. Чек из вашего кошелька видите вы и магазин, который его выдал. При желании отдельным чеком можно поделиться с семьёй.',
         },
         {
           q: 'Как бизнес использует Tapora?',
-          a: 'В панели бизнеса (/merchant/) владельцы и менеджеры видят аналитику выручки, управляют филиалами, кассирами, каталогом, складом, возвратами и выгружают отчёты в Excel и PDF.',
+          a: 'В панели бизнеса владельцы и менеджеры видят аналитику выручки, управляют филиалами, кассирами, каталогом, складом, возвратами и выгружают отчёты в Excel и PDF.',
         },
         {
           q: 'Безопасна ли Tapora?',
-          a: 'Да. Каждая передача защищена криптографическим 32-байтным одноразовым токеном (в базе хранится только SHA-256 хеш) со сроком жизни 5 минут. Авторизация пользователей проверяется через Supabase Auth и ролевую модель.',
+          a: 'Да. Для каждого чека создаётся одноразовый код, который перестаёт работать через 5 минут. В кошелёк можно войти только через свой аккаунт, а сотрудники магазина видят только свои разделы.',
         },
       ],
       finalTitle: 'Одно касание к цифровому будущему.',
       finalSub: 'Храните все чеки в одном кошельке или подключите современную выдачу чеков для своего бизнеса.',
-      finalWalletBtn: 'Открыть кошелёк',
       finalBusinessBtn: 'Tapora для бизнеса',
     },
     customer: {
@@ -1068,7 +1054,6 @@ const translations = {
     landing: {
       heroHeadline: 'One tap. Every receipt.',
       heroSub: 'Hold your smartphone near an NFC reader and receive your itemized purchase receipt in your digital wallet instantly.',
-      scrollHint: 'Scroll to explore',
       problemBadge: 'The Problem',
       problemTitle: 'Paper receipts — billions in hidden costs.',
       problemSub: 'In 2025, Uzbekistan’s online cash registers recorded over 1.3 billion receipts (Fiskal tahlillar, 1 Jan 2026). Printing all 1.3 billion would cost an estimated UZS 35.7 billion in paper alone.',
@@ -1079,14 +1064,6 @@ const translations = {
         { title: 'Customers struggle to track expenses', desc: 'Sorting crumpled slips to understand monthly spending across stores is tedious and error-prone.' },
         { title: '749 tonnes of potential thermal paper use', desc: 'Scenario: 1.3 billion receipts × 15 cm × 80 mm, 48 g/m². Thermal paper may be unsuitable for ordinary recycling. Actual printed share is unknown.' },
       ],
-      solutionBadge: 'The Solution',
-      solutionTitle: 'A paperless future. With Tapora.',
-      solutionSub: 'Deliver accurate, itemized non-fiscal digital receipt copies straight to the customer’s phone while keeping the fiscal POS untouched.',
-      solutionSteps: [
-        { num: '01', title: 'Make a purchase.', desc: 'Checkout completes on the POS while TAPORA records an idempotent, tiyin-accurate digital copy.' },
-        { num: '02', title: 'Tap your phone to NFC or scan the QR code.', desc: 'Each sale issues a single-use 5-minute cryptographic handoff token bound to one channel.' },
-        { num: '03', title: 'Your receipt is saved in your wallet.', desc: 'Once authenticated, the receipt lands via WebSocket—ready for PDF export, warranties, and analytics.' },
-      ],
       demoBadge: 'Interactive Demo · Not a real transaction',
       demoTitle: 'Experience instant NFC & QR handoff',
       demoSub: 'Trigger the demonstration below to see a digital receipt travel from the checkout terminal into the Tapora wallet.',
@@ -1096,19 +1073,19 @@ const translations = {
       demoTriggerQr: 'Scan QR code',
       demoReset: 'Replay demo',
       demoStepIdle: 'Terminal ready — press to simulate handoff',
-      demoStepConnecting: 'Verifying single-use NFC / QR token…',
+      demoStepConnecting: 'Checking the one-time code…',
       demoStepConfirmed: 'Receipt received ✓',
       demoStepWallet: 'Saved to Tapora Wallet',
-      demoTerminalLabel: 'Tapora NFC Terminal · Chorsu Market',
+      demoTerminalLabel: 'Tapora NFC',
       customersBadge: 'For Customers',
       customersTitle: 'All your receipts. One wallet.',
-      customersSub: 'Designed with the clarity of a modern mobile banking app—built on real server-verified receipt data.',
+      customersSub: 'Spending control, warranty dates and fast search, as clear as a modern banking app.',
       customerFeatures: [
         { title: 'Digital receipt wallet', desc: 'Full itemized purchases, payment methods, branch details, and timestamps in one place.' },
         { title: 'Receipt history & search', desc: 'Filter instantly by merchant, item name, date range, category, or payment method.' },
         { title: 'Expense analytics', desc: 'Real net spending breakdowns, refunds, and category trends.' },
         { title: 'Warranty management', desc: 'Attach warranty expiration dates and serial notes directly to receipt line items.' },
-        { title: 'PDF downloads', desc: 'Download itemized non-fiscal PDF copies directly from the authenticated API.' },
+        { title: 'PDF downloads', desc: 'Download a PDF copy of any saved receipt.' },
         { title: 'Shopping lists', desc: 'Organize recurring grocery and household shopping lists.' },
         { title: 'Family sharing', desc: 'Share individual receipts with consent-based 30-day family grants.' },
         { title: 'Cashback & loyalty (Pilot simulation)', desc: 'Simulated loyalty points and pilot merchant offers clearly marked as non-monetary.' },
@@ -1117,15 +1094,16 @@ const translations = {
       businessesTitle: 'A smarter solution for your business.',
       businessesSub: 'Manage revenue analytics, branches, cashiers, product catalogs, inventory, and reports in one cohesive portal.',
       businessFeatures: [
-        { title: 'Digital receipt generation', desc: 'Idempotent sale ingestion with integer-tiyin precision and instant handoff issuance.' },
+        { title: 'Digital receipt generation', desc: 'A digital copy is prepared automatically for every sale.' },
         { title: 'Reduced optional paper usage', desc: 'Offer NFC or QR digital copies instead of printing duplicate customer slips.' },
         { title: 'Sales analytics & exports', desc: 'Day, week, month, and year breakdowns with downloadable Excel (.xlsx) and PDF reports.' },
         { title: 'Branch & cashier management', desc: 'Create branches, toggle availability, and scope cashier permissions per branch.' },
-        { title: 'Product catalog & inventory', desc: 'Maintain SKUs, pricing, and atomic stock movements across active stores.' },
+        { title: 'Product catalog & inventory', desc: 'Keep products, prices and stock for every branch in one place.' },
         { title: 'Customer loyalty (Pilot)', desc: 'Configure simulated loyalty accrual rules and time-bound pilot offers.' },
       ],
       businessCta: 'Open Business Workspace',
       comparisonBadge: 'Comparison',
+      comparisonPaper: 'Paper',
       comparisonTitle: 'Traditional receipts vs Tapora',
       comparisonTraditionalTitle: 'Traditional system',
       comparisonTraditional: [
@@ -1150,28 +1128,27 @@ const translations = {
         },
         {
           q: 'How does Tapora work?',
-          a: 'The cashier completes a sale in Cashier POS and issues a 5-minute single-use QR code or NFC pairing link. The signed-in customer claims the receipt and receives it instantaneously via WebSocket.',
+          a: 'The cashier completes a sale in Cashier POS and issues a 5-minute single-use QR code or NFC pairing link. The customer taps or scans, shows the cashier the code on their phone and sees the receipt. Signing in saves it to their wallet.',
         },
         {
           q: 'Does it work on phones without NFC?',
-          a: 'Yes. Any smartphone without NFC can scan the cashier’s QR code or enter the one-time pairing link or code on the /pair page.',
+          a: 'Yes. If your phone has no NFC, scan the QR code on the cashier’s screen with your camera. There is no app to install: the receipt opens in your browser.',
         },
         {
           q: 'Where are receipts stored?',
-          a: 'Claimed receipts are stored in PostgreSQL with strict tenant and owner isolation. Only the authenticated account that first claims a handoff can access its itemized details.',
+          a: 'Saved receipts are kept in Tapora’s protected database. A receipt in your wallet is visible to you and the store that issued it. You can choose to share a single receipt with family.',
         },
         {
           q: 'How do businesses use Tapora?',
-          a: 'Owners and managers access the Business portal (/merchant/) to inspect sales analytics, manage branches and cashiers, maintain product catalogs and inventory, record refunds, and export Excel or PDF reports.',
+          a: 'Owners and managers use the Business portal to inspect sales analytics, manage branches and cashiers, maintain product catalogs and inventory, record refunds, and export Excel or PDF reports.',
         },
         {
           q: 'Is Tapora secure?',
-          a: 'Yes. Each handoff uses a 32-byte cryptographically random single-use token (stored only as a SHA-256 digest) with a 5-minute expiry. All human access is verified via Supabase Auth and server-enforced roles.',
+          a: 'Yes. Every receipt gets a one-time code that stops working after 5 minutes. Only your own account opens your wallet, and store staff see only the sections their role allows.',
         },
       ],
       finalTitle: 'One tap toward a digital future.',
       finalSub: 'Organize every receipt in one mobile wallet or modernize checkout handoffs for your stores.',
-      finalWalletBtn: 'Open Wallet',
       finalBusinessBtn: 'Tapora for Business',
     },
     customer: {
@@ -1468,12 +1445,13 @@ interface I18nContextValue {
   moneyBig: (tiyinStr: string | number) => string;
   dateTime: (iso: string) => string;
   shortDate: (iso: string) => string;
+  label: (code: string) => string;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 export function formatMoneyLocale(tiyin: number, lang: Lang = 'uz') {
-  const numFmt = new Intl.NumberFormat(LOCALE_MAP[lang], {
+  const numFmt = new Intl.NumberFormat(NUMBER_LOCALE[lang], {
     maximumFractionDigits: 2,
     minimumFractionDigits: 0,
   });
@@ -1487,15 +1465,32 @@ export function formatBigMoneyLocale(tiyinStr: string | number, lang: Lang = 'uz
     const abs = neg ? -val : val;
     const whole = abs / 100n;
     const frac = Number(abs % 100n);
-    const wholeStr = new Intl.NumberFormat(LOCALE_MAP[lang]).format(whole);
-    const fracStr = frac > 0 ? `.${String(frac).padStart(2, '0').replace(/0+$/, '')}` : '';
+    const wholeStr = new Intl.NumberFormat(NUMBER_LOCALE[lang]).format(whole);
+    const fracStr = frac > 0 ? `${lang === 'en' ? '.' : ','}${String(frac).padStart(2, '0').replace(/0+$/, '')}` : '';
     return `${neg ? '-' : ''}${wholeStr}${fracStr} ${CURRENCY_SUFFIX[lang]}`;
   } catch {
     return formatMoneyLocale(Number(tiyinStr) || 0, lang);
   }
 }
 
+function uzDateParts(iso: string) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    hourCycle: 'h23', timeZone: 'Asia/Tashkent',
+  }).formatToParts(new Date(iso));
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return {
+    day: `${Number(value('day'))}-${UZ_MONTHS[Number(value('month')) - 1]}`,
+    year: value('year'),
+    time: `${value('hour')}:${value('minute')}`,
+  };
+}
+
 export function formatDateLocale(iso: string, lang: Lang = 'uz') {
+  if (lang === 'uz') {
+    const { day, year, time } = uzDateParts(iso);
+    return `${day} ${year}, ${time}`;
+  }
   return new Intl.DateTimeFormat(LOCALE_MAP[lang], {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -1504,6 +1499,7 @@ export function formatDateLocale(iso: string, lang: Lang = 'uz') {
 }
 
 export function formatShortDateLocale(iso: string, lang: Lang = 'uz') {
+  if (lang === 'uz') return uzDateParts(iso).day;
   return new Intl.DateTimeFormat(LOCALE_MAP[lang], {
     month: 'short',
     day: 'numeric',
@@ -1531,6 +1527,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     moneyBig: (tiyinStr: string | number) => formatBigMoneyLocale(tiyinStr, lang),
     dateTime: (iso: string) => formatDateLocale(iso, lang),
     shortDate: (iso: string) => formatShortDateLocale(iso, lang),
+    label: (code: string) => codeLabel(code, lang),
   }), [lang]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
@@ -1547,10 +1544,70 @@ export function useI18n() {
       moneyBig: (tiyinStr: string | number) => formatBigMoneyLocale(tiyinStr, 'uz'),
       dateTime: (iso: string) => formatDateLocale(iso, 'uz'),
       shortDate: (iso: string) => formatShortDateLocale(iso, 'uz'),
+      label: (code: string) => codeLabel(code, 'uz'),
     };
   }
   return ctx;
 }
+
+// Display names for the codes the API returns. Unknown codes are shown unchanged.
+const CODE_LABELS: Record<string, readonly [uz: string, ru: string, en: string]> = {
+  CARD: ['Karta', 'Карта', 'Card'],
+  CASH: ['Naqd', 'Наличные', 'Cash'],
+  TRANSFER: ['Oʻtkazma', 'Перевод', 'Transfer'],
+  WALLET: ['Elektron hamyon', 'Электронный кошелёк', 'E-wallet'],
+  OTHER: ['Boshqa', 'Другое', 'Other'],
+  UNKNOWN: ['Koʻrsatilmagan', 'Не указано', 'Not specified'],
+  OWNER: ['Egasi', 'Владелец', 'Owner'],
+  MANAGER: ['Menejer', 'Менеджер', 'Manager'],
+  CASHIER: ['Kassir', 'Кассир', 'Cashier'],
+  OPENING: ['Boshlangʻich qoldiq', 'Начальный остаток', 'Opening stock'],
+  RESTOCK: ['Kirim', 'Поступление', 'Restock'],
+  SALE: ['Sotuv', 'Продажа', 'Sale'],
+  RETURN: ['Qaytarish', 'Возврат', 'Return'],
+  CORRECTION: ['Tuzatish', 'Корректировка', 'Correction'],
+  CANCELLED: ['Bekor qilingan', 'Отменено', 'Cancelled'],
+  PRICE_CORRECTION: ['Narxni tuzatish', 'Исправление цены', 'Price correction'],
+  EARN: ['Hisoblangan ball', 'Начисление', 'Earned'],
+  REFUND_REVERSAL: ['Qaytarish sababli ayirildi', 'Списание при возврате', 'Refund reversal'],
+  INCOMING: ['Kiruvchi', 'Входящее', 'Incoming'],
+  OUTGOING: ['Chiquvchi', 'Исходящее', 'Outgoing'],
+  PENDING: ['Kutilmoqda', 'Ожидает', 'Pending'],
+  ACCEPTED: ['Qabul qilingan', 'Принято', 'Accepted'],
+  DECLINED: ['Rad etilgan', 'Отклонено', 'Declined'],
+  REVOKED: ['Bekor qilingan', 'Отозвано', 'Revoked'],
+  SENDING: ['Yuborilmoqda', 'Отправляется', 'Sending'],
+  SENT: ['Yuborilgan', 'Отправлено', 'Sent'],
+  FAILED: ['Yuborilmadi', 'Не отправлено', 'Failed'],
+  Bakery: ['Non va pishiriq', 'Выпечка', 'Bakery'],
+  Drinks: ['Ichimliklar', 'Напитки', 'Drinks'],
+  Dairy: ['Sut mahsulotlari', 'Молочные продукты', 'Dairy'],
+  Cafe: ['Kafe', 'Кафе', 'Cafe'],
+  Pantry: ['Oziq-ovqat', 'Бакалея', 'Pantry'],
+};
+
+export function codeLabel(code: string, lang: Lang = 'uz') {
+  const labels = Object.hasOwn(CODE_LABELS, code) ? CODE_LABELS[code] : undefined;
+  return labels?.[lang === 'uz' ? 0 : lang === 'ru' ? 1 : 2] ?? code;
+}
+
+export const workspaceIntro: Record<Lang, Record<'Cashier' | 'Merchant' | 'Admin', { title: string; description: string }>> = {
+  uz: {
+    Cashier: { title: 'Kassa POS', description: 'Sotuvni kiriting va mijozga raqamli chekni QR yoki NFC orqali bering.' },
+    Merchant: { title: 'Biznes boshqaruv paneli', description: 'Savdo tahlili, mahsulotlar, filiallar, ombor, qaytarishlar va Telegram hisobotlari.' },
+    Admin: { title: 'Super Admin', description: 'Arizalar, platforma jurnali va pilot nazorati.' },
+  },
+  ru: {
+    Cashier: { title: 'Касса POS', description: 'Оформите продажу и передайте покупателю цифровой чек по QR или NFC.' },
+    Merchant: { title: 'Панель бизнеса', description: 'Аналитика продаж, товары, филиалы, склад, возвраты и отчёты в Telegram.' },
+    Admin: { title: 'Суперадмин', description: 'Заявки, журнал платформы и контроль пилота.' },
+  },
+  en: {
+    Cashier: { title: 'Cashier POS', description: 'Record a sale and hand the customer a digital receipt by QR or NFC.' },
+    Merchant: { title: 'Business portal', description: 'Sales analytics, products, branches, stock, refunds and Telegram reports.' },
+    Admin: { title: 'Super Admin', description: 'Applications, platform audit log and pilot controls.' },
+  },
+};
 
 export const retailCopy = {
   uz: {

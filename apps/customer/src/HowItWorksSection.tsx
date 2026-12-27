@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useI18n } from '@tapora/shared/i18n';
 import { DownloadIcon, GiftIcon, NfcIcon, ReceiptIcon, WalletIcon } from '@tapora/shared/icons';
 import { TaporaMark } from '@tapora/shared/ui';
@@ -128,53 +128,79 @@ function useScrollStory() {
   return { track, frame };
 }
 
-function PhoneScreens() {
-  const { lang, t, money, shortDate } = useI18n();
-  const copy = landingExperienceCopy[lang];
+function PhoneFrame({ children }: { children: ReactNode }) {
   return (
     <div className="tapora-tour-phone">
       <div className="tapora-tour-phone-display">
         <span className="tapora-tour-phone-camera" />
         <div className="tapora-tour-screen">
           <div className="tapora-tour-phone-brand"><TaporaMark size={21} /><b>Tapora</b></div>
-          <div className="tapora-tour-screen-content">
-            <div className="tapora-tour-screen-layer tapora-tour-checkout" data-tour-step="1">
-              <span className="tapora-tour-icon"><NfcIcon size={26} /></span>
-              <strong>{copy.confirmation}</strong>
-              <span>{copy.checkCode}</span>
-              <b className="tabular-nums">0284 1673</b>
-            </div>
-            <div className="tapora-tour-screen-layer tapora-tour-receipt" data-tour-step="2">
-              <span className="tapora-tour-caption">{copy.receipt} · {copy.preview}</span>
-              <strong>{copy.exampleStore}</strong>
-              <small>{shortDate(demoTime)} · {t.nonFiscal}</small>
-              <span>{copy.bread} × 2 <b>{money(1_300_000)}</b></span>
-              <span>{copy.tea} × 1 <b>{money(2_500_000)}</b></span>
-              <span className="tapora-tour-total">{t.customer.total} <b>{money(3_800_000)}</b></span>
-              <span className="tapora-tour-pdf"><DownloadIcon size={12} /> PDF</span>
-              <span className="tapora-tour-save"><WalletIcon size={12} /> {t.save}</span>
-            </div>
-            <div className="tapora-tour-screen-layer tapora-tour-rewards" data-tour-step="3">
-              <span className="tapora-tour-icon"><GiftIcon size={24} /></span>
-              <strong>{copy.points}</strong>
-              <b className="tapora-tour-balance" data-tour-points>124</b>
-              <small>{copy.simulation}</small>
-            </div>
-            <div className="tapora-tour-screen-layer tapora-tour-telegram" data-tour-step="4">
-              <div><b>Telegram</b><small>@Tapreceipt_bot</small></div>
-              <code>/receipts</code>
-              <div className="tapora-tour-chat-card">
-                <ReceiptIcon size={17} />
-                <small>{copy.botReceipt}</small>
-                <b>{copy.exampleStore}</b>
-                <b>{money(3_800_000)}</b>
-                <small>{t.nonFiscal} · PDF</small>
-              </div>
-            </div>
-          </div>
+          <div className="tapora-tour-screen-content">{children}</div>
         </div>
         <span className="tapora-tour-phone-home" />
       </div>
+    </div>
+  );
+}
+
+function ReceiptScreen() {
+  const { lang, t, money, shortDate } = useI18n();
+  const copy = landingExperienceCopy[lang];
+  return (
+    <div className="tapora-tour-screen-layer tapora-tour-receipt" data-tour-step="2">
+      <span className="tapora-tour-caption">{copy.receipt} · {copy.preview}</span>
+      <strong>{copy.exampleStore}</strong>
+      <small>{shortDate(demoTime)} · {t.nonFiscal}</small>
+      <span>{copy.bread} × 2 <b>{money(1_300_000)}</b></span>
+      <span>{copy.tea} × 1 <b>{money(2_500_000)}</b></span>
+      <span className="tapora-tour-total">{t.customer.total} <b>{money(3_800_000)}</b></span>
+      <span className="tapora-tour-pdf"><DownloadIcon size={12} /> PDF</span>
+      <span className="tapora-tour-save"><WalletIcon size={12} /> {t.save}</span>
+    </div>
+  );
+}
+
+function PhoneScreens() {
+  const { lang, t, money } = useI18n();
+  const copy = landingExperienceCopy[lang];
+  return (
+    <PhoneFrame>
+      <div className="tapora-tour-screen-layer tapora-tour-checkout" data-tour-step="1">
+        <span className="tapora-tour-icon"><NfcIcon size={26} /></span>
+        <strong>{copy.confirmation}</strong>
+        <span>{copy.checkCode}</span>
+        <b className="tabular-nums">0284 1673</b>
+      </div>
+      <ReceiptScreen />
+      <div className="tapora-tour-screen-layer tapora-tour-rewards" data-tour-step="3">
+        <span className="tapora-tour-icon"><GiftIcon size={24} /></span>
+        <strong>{copy.points}</strong>
+        <b className="tapora-tour-balance" data-tour-points>124</b>
+        <small>{copy.simulation}</small>
+      </div>
+      <div className="tapora-tour-screen-layer tapora-tour-telegram" data-tour-step="4">
+        <div><b>Telegram</b><small>@Tapreceipt_bot</small></div>
+        <code>/receipts</code>
+        <div className="tapora-tour-chat-card">
+          <ReceiptIcon size={17} />
+          <small>{copy.botReceipt}</small>
+          <b>{copy.exampleStore}</b>
+          <b>{money(3_800_000)}</b>
+          <small>{t.nonFiscal} · PDF</small>
+        </div>
+      </div>
+    </PhoneFrame>
+  );
+}
+
+/** The product and phone shown in the hero. Shares its artwork with the scroll tour. */
+export function HeroDevice() {
+  return (
+    <div className="tapora-hero-device" aria-hidden="true">
+      <div className="tapora-tour-orbits" />
+      <img className="tapora-tour-tile" src={tileImage} alt="" width={900} height={720} fetchPriority="high" />
+      <span className="tapora-hero-pulse" />
+      <PhoneFrame><ReceiptScreen /></PhoneFrame>
     </div>
   );
 }

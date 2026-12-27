@@ -464,9 +464,6 @@ createRoot(document.getElementById('root')!).render(
   <AuthWorkspace
     section="Admin"
     wide
-    hintEmail="admin@tapora.test"
-    title="Super Admin"
-    description="Platforma audit jurnali, GTIN mahsulot taqqoslash va pilot nazorati."
   >
     {(session, { client, config }) => new URLSearchParams(location.search).get('mfa') === 'setup'
       ? <TotpSetup key={session.user.id} client={client} session={session} config={config} />

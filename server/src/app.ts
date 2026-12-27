@@ -365,14 +365,14 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     const base = isCustomer ? '' : `/${workspace}`;
     app.use(`${base}/assets`, express.static(resolve(dist, 'assets'), { immutable: true, maxAge: '1y' }));
     if (isCustomer) {
-      app.get(['/favicon.ico', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest'], (req, res, next) => {
+      app.get(['/favicon.ico', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest', '/robots.txt'], (req, res, next) => {
         res.sendFile(req.path.slice(1), { root: dist, headers: { 'Cache-Control': 'no-cache' } }, (error) => {
           if (error) next(error);
         });
       });
     }
     const paths = isCustomer ? [
-      '/', '/claim', '/pair', '/receipt/:receiptId', '/tap/:terminalPublicId', '/handoff', '/handoff/:id', '/handoff/:id/save', '/account/recovery',
+      '/', '/claim', '/pair', '/receipt/:receiptId', '/tap/:terminalPublicId', '/handoff', '/handoff/:id', '/handoff/:id/save', '/account/recovery', '/privacy',
       ...(telegram ? ['/telegram/authorize', '/telegram/callback', '/telegram/receipt'] : []),
     ] : [`${base}/`];
     app.get(paths, (_req, res, next) => {
@@ -381,6 +381,12 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
       });
     });
   }
+  // A person following a bad link gets a readable page. API clients and missing assets keep the JSON error.
+  app.get(/.*/, (req, res, next) => {
+    if (req.path.startsWith('/assets/') || !req.get('accept')?.includes('text/html')) return next();
+    res.status(404).set('Cache-Control', 'no-store')
+      .sendFile(resolve(root, 'apps/customer/dist/index.html'), (error) => { if (error) next(error); });
+  });
   app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND', 'Resource not found.')));
 
   const errors: ErrorRequestHandler = (error, _req, res, next) => {
