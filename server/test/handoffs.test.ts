@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
 import { createClient } from '@supabase/supabase-js';
-import { simulatedSale, type CustomerPairing, type StartedPairing } from '@tapora/shared';
+import { simulatedSale, type CustomerPairing, type ShopMenu, type StartedPairing } from '@tapora/shared';
 import { readConfig } from '../src/config.js';
 import { localApp } from './local-app.js';
 
@@ -171,6 +171,57 @@ test('permanent NFC selects the explicit sale across overlapping checkouts and r
   const retry = await api('/receipts/ingest', { account: 'cashier', data: first.data, key: first.key });
   assert.equal(retry.status, 200);
   assert.equal((await retry.json()).receiptId, first.receiptId);
+});
+
+test('the shop menu follows receipt access and lists only what the shop chose to show', async () => {
+  const { merchantId } = await db.terminal.findUniqueOrThrow({ where: { id: firstTerminal } });
+  const other = await db.terminal.findUniqueOrThrow({ where: { id: secondTerminal } });
+  const tag = randomUUID();
+  const product = (name: string, fields = {}) => ({
+    merchantId, sku: randomUUID(), name: `${name} ${tag}`, listPriceTiyin: 450000n, sharePrices: true, ...fields,
+  });
+  const now = Date.now();
+  const offer = (title: string, from: number, to: number, fields = {}) => ({
+    merchantId, title: `${title} ${tag}`, description: 'Synthetic offer', active: true,
+    startsAt: new Date(now + from), endsAt: new Date(now + to), ...fields,
+  });
+  const mine = { where: { name: { endsWith: tag } } };
+  await db.product.createMany({ data: [
+    product('Shown'), product('Private', { sharePrices: false }), product('Retired', { active: false }),
+    product('Foreign', { merchantId: other.merchantId }),
+  ] });
+  await db.partnerOffer.createMany({ data: [
+    offer('Running', -60_000, 60_000), offer('Ended', -120_000, -60_000), offer('Later', 60_000, 120_000),
+    offer('Draft', -60_000, 60_000, { active: false }), offer('Elsewhere', -60_000, 60_000, { merchantId: other.merchantId }),
+  ] });
+  try {
+    const { receiptId } = await sale();
+    const handoff = await start(receiptId);
+    const browser = await connect(handoff);
+    const guestMenu = `/handoffs/${handoff.id}/menu`;
+    const ownedMenu = `/receipts/${receiptId}/menu`;
+    const names = async (response: Response) => {
+      assert.equal(response.status, 200);
+      const menu = await response.json() as ShopMenu;
+      return [...menu.products.map((item) => item.name), ...menu.offers.map((item) => item.title)]
+        .filter((name) => name.endsWith(tag));
+    };
+    assert.equal((await api(guestMenu, { cookie: browser.cookie })).status, 404);
+    assert.equal((await confirm(handoff.id, browser.result.checkCode)).status, 200);
+    assert.equal((await api(`/handoffs/${handoff.id}/complete`, { cookie: browser.cookie, data: {} })).status, 200);
+    assert.equal((await api(guestMenu)).status, 404);
+    assert.deepEqual(await names(await api(guestMenu, { cookie: browser.cookie })), [`Shown ${tag}`, `Running ${tag}`]);
+    assert.equal((await api(ownedMenu, { account: 'customer' })).status, 404);
+
+    assert.equal((await api(`/handoffs/${handoff.id}/complete`, { cookie: browser.cookie, account: 'customer', data: {} })).status, 200);
+    assert.equal((await api(guestMenu, { cookie: browser.cookie })).status, 404);
+    assert.deepEqual(await names(await api(ownedMenu, { account: 'customer' })), [`Shown ${tag}`, `Running ${tag}`]);
+    assert.equal((await api(ownedMenu, { account: 'customer2' })).status, 404);
+    assert.equal((await api(ownedMenu)).status, 401);
+  } finally {
+    await db.product.deleteMany(mine);
+    await db.partnerOffer.deleteMany({ where: { title: { endsWith: tag } } });
+  }
 });
 
 test('rotation, cancellation and database-clock expiry invalidate old pairing and guest access', async () => {

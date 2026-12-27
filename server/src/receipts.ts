@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from './generated/prisma/client.js';
-import { type CheckoutProduct, type ClaimChannel, type Handoff, type ReceiptInput, type ReceiptSummary } from '@tapora/shared';
+import { type CheckoutProduct, type ClaimChannel, type Handoff, type ReceiptInput, type ReceiptSummary, type ShopMenu } from '@tapora/shared';
 import QRCode from 'qrcode';
 import { ApiError, digest, ensureUser, randomClaimToken, type Actor, type Human } from './security.js';
 
@@ -235,13 +235,51 @@ export function createReceiptService(
     return detailForScope(client, Prisma.sql`r.id = ${receiptId}::uuid AND r."claimedById" = ${userId}::uuid`);
   }
 
-  async function guestDetail(sessionId: string, proofDigest: string) {
-    return detailForScope(db, Prisma.sql`r."claimedById" IS NULL AND EXISTS (
+  const guestScope = (sessionId: string, proofDigest: string) => Prisma.sql`r."claimedById" IS NULL AND EXISTS (
       SELECT 1 FROM "tapora"."HandoffSession" h
       JOIN "tapora"."HandoffConnection" c ON c."sessionId" = h.id
       WHERE h.id = ${sessionId}::uuid AND h."receiptId" = r.id AND h."completedAt" IS NOT NULL
         AND c."proofDigest" = ${proofDigest} AND c."guestUntil" > clock_timestamp() AND c."savedAt" IS NULL
-    )`);
+    )`;
+
+  async function guestDetail(sessionId: string, proofDigest: string) {
+    return detailForScope(db, guestScope(sessionId, proofDigest));
+  }
+
+  async function guestMenu(sessionId: string, proofDigest: string) {
+    return menuForScope(guestScope(sessionId, proofDigest));
+  }
+
+  async function ownedMenu(userId: string, receiptId: string) {
+    return menuForScope(Prisma.sql`r.id = ${receiptId}::uuid AND r."claimedById" = ${userId}::uuid`);
+  }
+
+  // Lists only what the shop chose to show: active products with price sharing on, and offers running now.
+  async function menuForScope(scope: Prisma.Sql): Promise<ShopMenu> {
+    const [shop] = await db.$queryRaw<Array<{ merchantId: string; suspended: boolean; now: Date }>>`
+      SELECT r."merchantId", m."suspendedAt" IS NOT NULL AS suspended, clock_timestamp() AS now
+      FROM "tapora"."Receipt" r JOIN "tapora"."Merchant" m ON m.id = r."merchantId"
+      WHERE ${scope}
+    `;
+    if (!shop) notFound();
+    if (shop.suspended) return { products: [], offers: [] };
+    const { merchantId, now } = shop;
+    const [products, offers] = await Promise.all([
+      db.product.findMany({
+        where: { merchantId, active: true, sharePrices: true },
+        select: { id: true, name: true, listPriceTiyin: true },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 100,
+      }),
+      db.partnerOffer.findMany({
+        where: { merchantId, active: true, startsAt: { lte: now }, endsAt: { gt: now } },
+        select: { id: true, title: true, description: true, endsAt: true },
+        orderBy: [{ endsAt: 'asc' }, { id: 'asc' }], take: 5,
+      }),
+    ]);
+    return {
+      products: products.map((product) => ({ ...product, listPriceTiyin: Number(product.listPriceTiyin) })),
+      offers: offers.map((offer) => ({ ...offer, endsAt: offer.endsAt.toISOString(), simulated: true })),
+    };
   }
 
   async function detailForScope(client: Prisma.TransactionClient, scope: Prisma.Sql) {
@@ -293,5 +331,5 @@ export function createReceiptService(
     }));
   }
 
-  return { ingest, checkoutProducts, issue, claim, ownedBy, ownedDetail, forMerchant, assignLocked, notifyClaim: onClaim, guestDetail };
+  return { ingest, checkoutProducts, issue, claim, ownedBy, ownedDetail, forMerchant, assignLocked, notifyClaim: onClaim, guestDetail, guestMenu, ownedMenu };
 }

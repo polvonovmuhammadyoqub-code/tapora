@@ -34,7 +34,7 @@ All paths below start with `/business/:merchantId`. Owners and managers can use 
 | `PUT /cashiers/:userId` | `{storeId:UUID\|null}` | Account ID. The account must exist in TAPORA. Existing owner and manager roles are protected |
 | `DELETE /cashiers/:userId` | Empty body | Account ID. Revokes only the cashier role for the merchant |
 | `GET /products` | Paged | `{id,merchantId,sku,name,listPriceTiyin,active,sharePrices,comparableId}` rows |
-| `POST /products` | `{sku,name,listPriceTiyin,active?,sharePrices?}` | Product ID. Defaults are active and price sharing off |
+| `POST /products` | `{sku,name,listPriceTiyin,active?,sharePrices?}` | Product ID. Defaults are active and price sharing off. `sharePrices` also lists the product in the shop menu under a receipt |
 | `PATCH /products/:id` | At least one product creation field | Product ID. Use `active:false` to retire a SKU |
 | `GET /inventory` | Paged, optional `storeId`, `productId` | `{merchantId,storeId,productId,quantity}` rows |
 | `GET /inventory/movements` | Paged, optional `storeId`, `productId` | `{id,merchantId,storeId,productId,delta,reason,createdAt}` rows |

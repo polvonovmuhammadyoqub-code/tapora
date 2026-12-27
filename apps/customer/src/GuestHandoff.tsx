@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { pairingCodePattern, type CustomerPairing, type PairingCompletion, type ReceiptDetail } from '@tapora/shared';
 import { retailCopy, useI18n } from '@tapora/shared/i18n';
 import { AuthWorkspace, NonFiscal, Notice, RequestError, Shell, errorText, request, useSupabaseAuth } from '@tapora/shared/ui';
+import { ShopMenu } from './ShopMenu';
 import { TelegramSignIn } from './TelegramAccess';
 
 export function ConnectHandoff({ terminalPublicId, qrCode }: { terminalPublicId?: string; qrCode?: string }) {
@@ -139,6 +140,7 @@ export function GuestHandoff({ id }: { id: string }) {
         <a className="tapora-btn-secondary" href={`/api/v1${endpoint}/pdf?lang=${lang}`} download>{t.downloadPdf}</a>
         <a className="tapora-btn-primary" href={`/handoff/${id}/save`}>{copy.wallet}</a>
       </div>
+      <ShopMenu path={`${endpoint}/menu`} />
     </>}
   </section></Shell>;
 }
