@@ -24,6 +24,7 @@ import {
   OffersSection, PricesSection, ShoppingListsSection, WarrantiesSection,
 } from './CustomerSections';
 import { LandingPage } from './LandingPage';
+import { ShopMenu } from './ShopMenu';
 
 export type PrimaryCustomerTab = 'home' | 'wallet' | 'analytics' | 'profile';
 export type WalletSubView = 'list' | 'claim' | 'warranties' | 'lists' | 'family' | 'prices';
@@ -297,6 +298,7 @@ export function ReceiptDetailView({
               <p className="font-mono text-[11px] text-[var(--text-muted)]">ID: {data.id}</p>
               <p className="mt-1">{t.nonFiscalHint}</p>
             </div>
+            <ShopMenu path={`/receipts/${data.id}/menu`} accessToken={accessToken} />
           </div>
         </article>
       )}

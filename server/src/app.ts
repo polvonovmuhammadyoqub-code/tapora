@@ -319,6 +319,10 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     const id = uuid.parse(req.params.id);
     res.json(await receipts.guestDetail(id, digest(proof(req, id))));
   });
+  api.get('/handoffs/:id/menu', requireBrowserOrigin, async (req, res) => {
+    const id = uuid.parse(req.params.id);
+    res.json(await receipts.guestMenu(id, digest(proof(req, id))));
+  });
   api.get('/handoffs/:id/pdf', requireBrowserOrigin, guestExportLimit, async (req, res) => {
     const id = uuid.parse(req.params.id);
     const { lang } = z.strictObject({ lang: z.enum(['uz', 'ru', 'en']).optional() }).parse(req.query);
@@ -339,6 +343,11 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
   api.get('/receipts/:receiptId', human, async (req, res) => {
     const { id } = res.locals.actor as Human;
     res.json(await receipts.ownedDetail(id, uuid.parse(req.params.receiptId)));
+  });
+
+  api.get('/receipts/:receiptId/menu', human, async (req, res) => {
+    const { id } = res.locals.actor as Human;
+    res.json(await receipts.ownedMenu(id, uuid.parse(req.params.receiptId)));
   });
 
   api.get('/merchants/:merchantId/receipts', staff, async (req, res) => {
