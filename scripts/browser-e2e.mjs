@@ -377,6 +377,8 @@ async function checkNfc(cashier, customer) {
   const [terminal] = await customer.request.get(origin + '/api/v1/terminals', {
     headers: { Authorization: `Bearer ${await cashier.evaluate(() => JSON.parse(localStorage.getItem('tapora-cashier')).access_token)}` },
   }).then((response) => response.json());
+  // WebKit reports a fetch cut off by navigation as a page error, so let the wallet finish loading.
+  await customer.waitForLoadState('networkidle');
   await customer.goto(`${origin}/tap/${terminal.publicId}`);
   await ensureEnglish(customer);
   await visible(customer.getByText('The cashier has not opened your receipt yet.', { exact: false }));
