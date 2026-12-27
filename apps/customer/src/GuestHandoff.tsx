@@ -113,33 +113,47 @@ export function GuestHandoff({ id }: { id: string }) {
     return () => { ctrl.abort(); clearTimeout(timer); };
   }, [endpoint, accessToken, mayComplete, attempt]);
 
-  return <Shell section="Receipts"><section className="tapora-surface mx-auto max-w-2xl space-y-4 rounded-3xl p-6">
-    <NonFiscal />
-    <h1 className="text-2xl font-bold">{copy.receipt}</h1>
-    {failure && <><Notice error>{failure}</Notice>
-      <button type="button" className="tapora-btn-secondary" onClick={() => { setFailure(''); setAttempt(attempt + 1); }}>
-        {t.retry}
-      </button></>}
-    {pairing && !receipt && <div role="status">
-      <p>{copy.states[pairing.state]}</p>
-      {pairing.state === 'CONNECTED' && <p>{copy.showCode} <strong className="block font-mono text-2xl">{pairing.checkCode}</strong></p>}
-      {(pairing.state === 'CANCELLED' || pairing.state === 'EXPIRED') && <p>{copy.expired}</p>}
-    </div>}
-    {receipt && <>
-      <h2 className="text-xl font-bold">{receipt.merchantName}</h2>
-      <p>{receipt.storeName} · {dateTime(receipt.occurredAt)}</p>
-      <ul className="divide-y divide-[var(--border-color)]">
-        {receipt.items.map((item) => <li key={item.position} className="flex justify-between gap-3 py-2">
-          <div><span>{item.name}</span><small className="block">{item.quantity} × {money(item.unitPriceTiyin)}</small></div>
-          <strong>{money(item.lineTotalTiyin)}</strong>
-        </li>)}
-      </ul>
-      <p className="text-right text-lg font-bold">{t.customer.total} {money(receipt.totalTiyin)}</p>
-      <div className="flex flex-wrap gap-3">
-        <a className="tapora-btn-secondary" href={`/api/v1${endpoint}/pdf?lang=${lang}`} download>{t.downloadPdf}</a>
-        <a className="tapora-btn-primary" href={`/handoff/${id}/save`}>{copy.wallet}</a>
-      </div>
-    </>}
+  const closed = pairing?.state === 'CANCELLED' || pairing?.state === 'EXPIRED';
+  return <Shell section="Receipts"><section className="tapora-surface mx-auto max-w-md overflow-hidden rounded-3xl">
+    <header className="flex flex-wrap items-center justify-between gap-2 bg-[#071B16] px-5 py-4 text-[#F7F5EF] sm:px-6">
+      <h1 className="text-base font-bold">{copy.receipt}</h1>
+      <span className="tapora-on-dark"><NonFiscal /></span>
+    </header>
+    <div className="space-y-5 p-5 sm:p-6">
+      {failure && <><Notice error>{failure}</Notice>
+        <button type="button" className="tapora-btn-secondary" onClick={() => { setFailure(''); setAttempt(attempt + 1); }}>
+          {t.retry}
+        </button></>}
+      {pairing && !receipt && <div role="status" className="space-y-4 py-4 text-center">
+        <p className="text-sm font-semibold text-[var(--text-secondary)]">{copy.states[pairing.state]}</p>
+        {pairing.state === 'CONNECTED' && <>
+          <p className="text-lg font-bold">{copy.showCode}</p>
+          <strong className="tapora-check-code">{pairing.checkCode}</strong>
+        </>}
+        {closed && <p className="leading-relaxed">{copy.expired}</p>}
+      </div>}
+      {receipt && <>
+        <div>
+          <h2 className="text-2xl font-extrabold tracking-tight">{receipt.merchantName}</h2>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">{receipt.storeName} · {dateTime(receipt.occurredAt)}</p>
+        </div>
+        <ul className="divide-y divide-dashed divide-[var(--border-strong)] border-y border-dashed border-[var(--border-strong)]">
+          {receipt.items.map((item) => <li key={item.position} className="flex justify-between gap-3 py-3">
+            <div className="min-w-0"><span className="font-semibold">{item.name}</span>
+              <small className="tabular-nums block text-[var(--text-muted)]">{item.quantity} × {money(item.unitPriceTiyin)}</small></div>
+            <strong className="tabular-nums whitespace-nowrap">{money(item.lineTotalTiyin)}</strong>
+          </li>)}
+        </ul>
+        <p className="flex items-baseline justify-between gap-3">
+          <span className="font-semibold text-[var(--text-secondary)]">{t.customer.total}</span>
+          <strong className="tabular-nums text-2xl font-extrabold text-[var(--emerald)] dark:text-[var(--mint)]">{money(receipt.totalTiyin)}</strong>
+        </p>
+        <div className="grid gap-2.5">
+          <a className="tapora-btn-primary" href={`/handoff/${id}/save`}>{copy.wallet}</a>
+          <a className="tapora-btn-secondary" href={`/api/v1${endpoint}/pdf?lang=${lang}`} download>{t.downloadPdf}</a>
+        </div>
+      </>}
+    </div>
   </section></Shell>;
 }
 
@@ -174,8 +188,7 @@ function SaveSignIn({ children, id }: { children: React.ReactNode; id: string })
 }
 
 export function WalletHandoff({ id }: { id: string }) {
-  return <AuthWorkspace section="Receipts" title="Save to Tapora Wallet" description="Sign in to save this receipt."
-    registrationPath={`/handoff/${id}/save`}
+  return <AuthWorkspace section="Receipts" registrationPath={`/handoff/${id}/save`}
     renderSignIn={({ client, config, emailCard }) => config.telegram
       ? <TelegramSignIn client={client} emailCard={emailCard} fragment="" /> : emailCard}
     unauthenticatedRender={({ signInCard }) => <SaveSignIn id={id}>{signInCard}</SaveSignIn>}>

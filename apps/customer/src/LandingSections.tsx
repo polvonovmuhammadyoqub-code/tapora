@@ -6,6 +6,7 @@ import {
   SparklesIcon, StoreIcon, TagIcon, TrendingUpIcon, UserIcon, UsersIcon, WalletIcon,
   ZapIcon,
 } from '@tapora/shared/icons';
+import { landingExperienceCopy } from './LandingExperienceCopy';
 import { NonFiscal, SimulatedBadge, TaporaMark } from '@tapora/shared/ui';
 
 export function useRevealRef() {
@@ -36,7 +37,8 @@ export function useRevealRef() {
 }
 
 export function InteractiveProductDemo() {
-  const { t, money } = useI18n();
+  const { t, lang, money, label } = useI18n();
+  const copy = landingExperienceCopy[lang];
   const { ref, visible } = useRevealRef();
   const [mode, setMode] = useState<'nfc' | 'qr'>('nfc');
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
@@ -102,11 +104,11 @@ export function InteractiveProductDemo() {
           <p className="max-w-2xl text-sm text-[#F7F5EF]/75">{t.landing.demoSub}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 rounded-full border border-white/15 bg-white/5 p-1 backdrop-blur-md">
+        <div className="grid w-full grid-cols-2 gap-1 rounded-full border border-white/15 bg-white/5 p-1 sm:w-auto sm:gap-2">
           <button
             type="button"
             onClick={() => switchMode('nfc')}
-            className={`inline-flex min-h-[42px] items-center gap-2 rounded-full px-4 text-xs font-bold transition ${
+            className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full px-2 sm:px-4 text-xs font-bold transition ${
               mode === 'nfc' ? 'bg-[#10B981] text-[#071B16] shadow-md' : 'text-[#F7F5EF]/80 hover:text-white'
             }`}
           >
@@ -116,7 +118,7 @@ export function InteractiveProductDemo() {
           <button
             type="button"
             onClick={() => switchMode('qr')}
-            className={`inline-flex min-h-[42px] items-center gap-2 rounded-full px-4 text-xs font-bold transition ${
+            className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-full px-2 sm:px-4 text-xs font-bold transition ${
               mode === 'qr' ? 'bg-[#10B981] text-[#071B16] shadow-md' : 'text-[#F7F5EF]/80 hover:text-white'
             }`}
           >
@@ -211,16 +213,16 @@ export function InteractiveProductDemo() {
                     <span>{t.landing.demoStepConfirmed}</span>
                   </div>
                   <div>
-                    <p className="text-sm font-extrabold">Chorsu Market</p>
-                    <p className="text-[11px] text-[#5C726A]">Tashkent · Register 01</p>
+                    <p className="text-sm font-extrabold">{copy.exampleStore}</p>
+                    <p className="text-[11px] text-[#5C726A]">{copy.preview}</p>
                   </div>
                   <div className="space-y-1.5 border-t border-dashed border-[#071B16]/15 pt-2 text-xs">
                     <div className="flex justify-between">
-                      <span>Non bread × 2</span>
+                      <span>{copy.bread} × 2</span>
                       <span className="tabular-nums font-semibold">{money(1_300_000)}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span>Green tea × 1</span>
+                      <span>{copy.tea} × 1</span>
                       <span className="tabular-nums font-semibold">{money(2_500_000)}</span>
                     </div>
                   </div>
@@ -244,7 +246,7 @@ export function InteractiveProductDemo() {
               <span className="text-sm font-bold">{t.customer.wallet}</span>
             </div>
             <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${stage === 3 ? 'bg-[#10B981]/25 text-[#34D399]' : 'bg-white/10 text-[#F7F5EF]/60'}`}>
-              {stage === 3 ? t.landing.demoStepWallet : 'WebSocket'}
+              {stage === 3 ? t.landing.demoStepWallet : copy.preview}
             </span>
           </div>
 
@@ -252,8 +254,8 @@ export function InteractiveProductDemo() {
             {stage === 3 && (
               <div className="animate-receipt-slide flex items-center justify-between rounded-2xl border border-[#34D399]/40 bg-[#10B981]/15 p-3.5">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-white">Chorsu Market</p>
-                  <p className="text-[11px] text-[#34D399]">CARD · {t.nonFiscal}</p>
+                  <p className="truncate text-sm font-bold text-white">{copy.exampleStore}</p>
+                  <p className="text-[11px] text-[#34D399]">{label('CARD')} · {t.nonFiscal}</p>
                 </div>
                 <span className="tabular-nums text-sm font-extrabold text-[#34D399]">{money(3_800_000)}</span>
               </div>
@@ -261,16 +263,16 @@ export function InteractiveProductDemo() {
 
             <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-3.5 opacity-70">
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">Registan Café</p>
-                <p className="text-[11px] text-[#F7F5EF]/60">CARD · {t.nonFiscal}</p>
+                <p className="truncate text-sm font-semibold">{copy.cafe}</p>
+                <p className="text-[11px] text-[#F7F5EF]/60">{label('CARD')} · {t.nonFiscal}</p>
               </div>
               <span className="tabular-nums text-sm font-bold">{money(2_200_000)}</span>
             </div>
 
             <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-3.5 opacity-55">
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">Chorsu Market</p>
-                <p className="text-[11px] text-[#F7F5EF]/60">CASH · {t.nonFiscal}</p>
+                <p className="truncate text-sm font-semibold">{copy.exampleStore}</p>
+                <p className="text-[11px] text-[#F7F5EF]/60">{label('CASH')} · {t.nonFiscal}</p>
               </div>
               <span className="tabular-nums text-sm font-bold">{money(1_400_000)}</span>
             </div>
@@ -284,7 +286,8 @@ export function InteractiveProductDemo() {
 }
 
 export function CustomerAppShowcase() {
-  const { t, money } = useI18n();
+  const { t, lang, money, label } = useI18n();
+  const copy = landingExperienceCopy[lang];
   const { ref, visible } = useRevealRef();
   const [activeTab, setActiveTab] = useState<'home' | 'receipts' | 'analytics'>('home');
 
@@ -340,8 +343,8 @@ export function CustomerAppShowcase() {
                           <ReceiptIcon size={15} />
                         </span>
                         <div>
-                          <p className="text-xs font-bold">Chorsu Market</p>
-                          <p className="text-[10px] text-[var(--text-muted)]">CARD · 14:20</p>
+                          <p className="text-xs font-bold">{copy.exampleStore}</p>
+                          <p className="text-[10px] text-[var(--text-muted)]">{label('CARD')} · 14:20</p>
                         </div>
                       </div>
                       <span className="tabular-nums text-xs font-extrabold text-[var(--emerald)]">{money(3_800_000)}</span>
@@ -352,8 +355,8 @@ export function CustomerAppShowcase() {
                           <ReceiptIcon size={15} />
                         </span>
                         <div>
-                          <p className="text-xs font-bold">Registan Café</p>
-                          <p className="text-[10px] text-[var(--text-muted)]">CARD · 11:05</p>
+                          <p className="text-xs font-bold">{copy.cafe}</p>
+                          <p className="text-[10px] text-[var(--text-muted)]">{label('CARD')} · 11:05</p>
                         </div>
                       </div>
                       <span className="tabular-nums text-xs font-extrabold">{money(2_200_000)}</span>
@@ -369,11 +372,11 @@ export function CustomerAppShowcase() {
                     </div>
                     <div className="tapora-surface rounded-2xl p-3 text-xs space-y-1">
                       <div className="flex justify-between font-bold">
-                        <span>Non bread × 2</span>
+                        <span>{copy.bread} × 2</span>
                         <span className="tabular-nums">{money(1_300_000)}</span>
                       </div>
                       <div className="flex justify-between text-[var(--text-secondary)]">
-                        <span>Green tea × 1</span>
+                        <span>{copy.tea} × 1</span>
                         <span className="tabular-nums">{money(2_500_000)}</span>
                       </div>
                     </div>
@@ -449,7 +452,7 @@ export function CustomerAppShowcase() {
                     </span>
                     <h3 className="text-sm font-bold text-[var(--text-primary)]">{feat.title}</h3>
                   </div>
-                  {idx === 7 && <SimulatedBadge label="Pilot" />}
+                  {idx === 7 && <SimulatedBadge label={copy.preview} />}
                 </div>
                 <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{feat.desc}</p>
               </div>
@@ -462,7 +465,8 @@ export function CustomerAppShowcase() {
 }
 
 export function BusinessShowcase() {
-  const { t, money } = useI18n();
+  const { t, lang, money, label } = useI18n();
+  const copy = landingExperienceCopy[lang];
   const { ref, visible } = useRevealRef();
 
   const b2bIcons = [
@@ -475,7 +479,7 @@ export function BusinessShowcase() {
   ];
 
   return (
-    <section ref={ref} className={`reveal-section ${visible ? 'is-visible' : ''} mx-auto max-w-7xl px-4 py-16 sm:px-8 sm:py-24`}>
+    <section id="business" ref={ref} className={`reveal-section ${visible ? 'is-visible' : ''} mx-auto max-w-7xl px-4 py-16 sm:px-8 sm:py-24`}>
       <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
         {/* Left: Copy + Business Features + CTA */}
         <div className="space-y-6">
@@ -506,12 +510,13 @@ export function BusinessShowcase() {
             ))}
           </div>
 
-          <div className="pt-2">
+          <div className="flex flex-wrap gap-2.5 pt-2">
             <a href="/merchant/" className="tapora-btn-primary px-6 py-3">
               <StoreIcon size={17} />
               <span>{t.landing.businessCta}</span>
               <ArrowRightIcon size={16} />
             </a>
+            <a href="#connect" className="tapora-btn-secondary px-6 py-3">{copy.connectStore}</a>
           </div>
         </div>
 
@@ -521,7 +526,7 @@ export function BusinessShowcase() {
             <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
               <div className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-[#34D399]" />
-                <span className="text-xs font-bold tracking-wide">Chorsu Market · Biznes</span>
+                <span className="text-xs font-bold tracking-wide">{copy.exampleStore}</span>
               </div>
               <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-[#DCC18A]">
                 {t.merchant.monthly}
@@ -546,15 +551,15 @@ export function BusinessShowcase() {
               </div>
               <div className="space-y-2 text-[11px]">
                 <div className="space-y-1">
-                  <div className="flex justify-between"><span>CARD</span><span>68%</span></div>
+                  <div className="flex justify-between"><span>{label('CARD')}</span><span>68%</span></div>
                   <div className="h-2 overflow-hidden rounded-full bg-white/10">
                     <div className="h-full w-[68%] rounded-full bg-[#10B981]" />
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <div className="flex justify-between"><span>CASH</span><span>22%</span></div>
+                  <div className="flex justify-between"><span>{label('CASH')}</span><span>32%</span></div>
                   <div className="h-2 overflow-hidden rounded-full bg-white/10">
-                    <div className="h-full w-[22%] rounded-full bg-[#DCC18A]" />
+                    <div className="h-full w-[32%] rounded-full bg-[#DCC18A]" />
                   </div>
                 </div>
               </div>
@@ -562,13 +567,13 @@ export function BusinessShowcase() {
           </div>
 
           {/* Floating Mobile Card Overlay */}
-          <div className="mt-4 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-4 shadow-xl sm:absolute sm:-bottom-5 sm:-left-5 sm:mt-0 sm:w-56">
+          <div className="mt-4 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-surface)] p-4 shadow-xl sm:absolute sm:-bottom-16 sm:-left-5 sm:mt-0 sm:w-56">
             <div className="flex items-center gap-2 text-xs font-bold text-[var(--emerald)] dark:text-[var(--mint)]">
               <SmartphoneIcon size={15} />
               <span>{t.merchant.branches}</span>
             </div>
-            <p className="mt-1.5 text-xs font-semibold text-[var(--text-primary)]">Tashkent · Chorsu</p>
-            <p className="text-[11px] text-[var(--text-muted)]">Register 01 · {t.onlineBadge}</p>
+            <p className="mt-1.5 text-xs font-semibold text-[var(--text-primary)]">{copy.exampleStore}</p>
+            <p className="text-[11px] text-[var(--text-muted)]">{label('CASHIER')} 1 · {t.onlineBadge}</p>
           </div>
         </div>
       </div>
@@ -593,7 +598,7 @@ export function ComparisonSection() {
         <div className="tapora-surface rounded-[2rem] p-6 sm:p-8 space-y-5">
           <div className="flex items-center justify-between">
             <h3 className="text-xl font-bold text-[var(--text-primary)]">{t.landing.comparisonTraditionalTitle}</h3>
-            <span className="rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-xs font-semibold text-[var(--text-muted)]">Paper</span>
+            <span className="rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-xs font-semibold text-[var(--text-muted)]">{t.landing.comparisonPaper}</span>
           </div>
           <ul className="space-y-3.5">
             {t.landing.comparisonTraditional.map((item) => (

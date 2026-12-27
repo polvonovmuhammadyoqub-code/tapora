@@ -1,16 +1,13 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useI18n } from '@tapora/shared/i18n';
 import {
-  AlertCircleIcon, ArrowRightIcon, ChevronDownIcon, FileTextIcon, NfcIcon,
-  ReceiptIcon, ScanIcon, SearchIcon, ShieldIcon, StoreIcon, TrashIcon, UsersIcon,
-  WalletIcon, XIcon,
+  AlertCircleIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, FileTextIcon, ReceiptIcon,
+  SearchIcon, StoreIcon, TrashIcon, WalletIcon, XIcon,
 } from '@tapora/shared/icons';
 import { LanguageSwitch, TaporaMark, ThemeToggle } from '@tapora/shared/ui';
-import heroDesktopImg from './assets/hero-desktop.jpg';
-import heroMobileImg from './assets/hero-mobile.jpg';
 import problemPaperImg from './assets/problem-paper.webp';
 import problemPaperSmallImg from './assets/problem-paper-small.webp';
-import { HowItWorksSection } from './HowItWorksSection';
+import { HeroDevice, HowItWorksSection } from './HowItWorksSection';
 import { landingExperienceCopy } from './LandingExperienceCopy';
 import { TaporaNfcSections } from './TaporaNfcSections';
 import './landing-experience.css';
@@ -28,13 +25,12 @@ export function LandingPage({
   onContinueToApp?: () => void;
   isAuthenticated?: boolean;
 }) {
-  const { t, lang, money } = useI18n();
+  const { t, lang } = useI18n();
   const experience = landingExperienceCopy[lang];
   const [openFaq, setOpenFaq] = useState<number>(0);
   const [showSignInModal, setShowSignInModal] = useState(false);
 
   const problemReveal = useRevealRef();
-  const solutionReveal = useRevealRef();
   const faqReveal = useRevealRef();
   const finalReveal = useRevealRef();
 
@@ -46,6 +42,13 @@ export function LandingPage({
     <TrashIcon size={18} key="t" />,
   ];
 
+  useEffect(() => {
+    if (!showSignInModal) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowSignInModal(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showSignInModal]);
+
   function openWalletAction() {
     if (isAuthenticated && onContinueToApp) {
       onContinueToApp();
@@ -56,24 +59,8 @@ export function LandingPage({
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* SECTION 1 — FULL-SCREEN CINEMATIC HERO */}
-      <section className="relative flex min-h-[100dvh] flex-col justify-between overflow-hidden bg-[#071B16] text-[#F7F5EF]">
-        {/* Responsive Cinematic Photography */}
-        <picture className="pointer-events-none absolute inset-x-0 top-0 h-[56dvh] md:inset-0 md:h-full">
-          <source media="(min-width: 768px)" srcSet={heroDesktopImg} />
-          <img
-            src={heroMobileImg}
-            alt="Customer tapping a smartphone near an NFC receipt terminal"
-            className="h-full w-full object-cover object-[center_26%] md:object-center"
-          />
-        </picture>
-
-        {/* Atmospheric Obsidian-Emerald Scrims */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#071B16]/75 via-[#071B16]/10 via-32% to-[#071B16] to-54% md:bg-gradient-to-r md:from-[#071B16]/95 md:via-[#071B16]/72 md:to-[#071B16]/20"
-        />
-
+      {/* HERO */}
+      <section className="tapora-hero relative overflow-hidden text-[#F7F5EF]">
         {/* Top Navigation Bar inside Hero */}
         <header className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-2 px-4 pt-4 sm:px-8 sm:pt-6">
           <a href="/" className="inline-flex min-h-[44px] items-center gap-2.5">
@@ -99,76 +86,28 @@ export function LandingPage({
           </div>
         </header>
 
-        {/* Hero Main Content */}
-        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col justify-end px-4 pt-56 pb-4 sm:px-8 md:justify-center md:pt-12 md:pb-12">
-          <div className="max-w-lg space-y-4 md:space-y-6">
-            {/* Mobile centered Tapora brand subtitle matching mockup */}
-            <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-[#DCC18A]">
-              <span className="h-px w-6 bg-[#DCC18A]/50" />
-              <span>{t.brandSubtitle}</span>
-            </div>
-
-            <h1 className="text-[1.75rem] leading-[1.1] font-extrabold tracking-tight text-[#F7F5EF] sm:text-5xl">
+        <div className="relative mx-auto grid w-full max-w-7xl items-center gap-x-10 px-4 pt-10 sm:px-8 lg:grid-cols-[1.02fr_.98fr] lg:pt-4">
+          <div className="max-w-xl lg:py-16">
+            <p className="text-sm font-semibold text-[#DCC18A]">{experience.pilot}</p>
+            <h1 className="mt-4 text-[2.6rem] leading-[1.04] font-extrabold tracking-[-.035em] text-balance sm:text-6xl">
               {t.landing.heroHeadline}
             </h1>
-
-            <p className="text-sm leading-relaxed text-[#F7F5EF]/80 sm:text-base">
-              {t.landing.heroSub}
-            </p>
-
-            {/* Workspace and isolated demo navigation */}
-            <nav aria-label="Tapora Workspaces" className="flex flex-col gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={openWalletAction}
-                className="group flex min-h-[54px] w-full items-center justify-between rounded-full border border-[#34D399]/50 bg-gradient-to-r from-[#065F46] via-[#10B981]/85 to-[#065F46] px-5 py-3 text-left text-base font-bold text-[#F7F5EF] shadow-[0_14px_34px_-10px_rgba(16,185,129,0.55)] transition duration-200 hover:brightness-110 active:scale-[0.985]"
-              >
-                <span className="flex items-center gap-3.5">
-                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-[#DCC18A]">
-                    <WalletIcon size={20} />
-                  </span>
-                  <span>{t.workspaces.receipts}</span>
-                </span>
-                <ArrowRightIcon size={19} className="transition-transform group-hover:translate-x-1" />
+            <p className="mt-5 max-w-md text-base leading-relaxed text-[#F7F5EF]/80 sm:text-lg">{t.landing.heroSub}</p>
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <button type="button" onClick={openWalletAction} className="tapora-btn-primary !min-h-[52px] !px-7 !text-base">
+                <WalletIcon size={19} />{experience.openWallet}
               </button>
-
-              {(
-                [
-                  { href: '/cashier/', label: t.workspaces.cashier, icon: <ScanIcon size={19} /> },
-                  { href: '/merchant/', label: t.workspaces.merchant, icon: <StoreIcon size={19} /> },
-                  { href: '/admin/', label: t.workspaces.admin, icon: <ShieldIcon size={19} /> },
-                  { href: '/agent/', label: t.workspaces.agent, icon: <UsersIcon size={19} /> },
-                  { href: 'https://tapora-demo-market.onrender.com/demo-pos', label: ({ uz: 'Tapora Market — test doʻkon', ru: 'Tapora Market — тестовый магазин', en: 'Tapora Market — test store' })[lang], icon: <StoreIcon size={19} /> },
-                  { href: 'https://tapora-demo-market.onrender.com/demo-pos/tap/demo-terminal', label: ({ uz: 'Test NFC — raqamli chek', ru: 'Тест NFC — цифровой чек', en: 'Test NFC — digital receipt' })[lang], icon: <NfcIcon size={19} /> },
-                ] as const
-              ).map((item) => (
-                <a
-                  key={item.href}
-                  href={item.href}
-                  className="group flex min-h-[52px] w-full items-center justify-between rounded-full border border-white/15 bg-[#071B16]/55 px-5 py-2.5 text-sm font-semibold text-[#F7F5EF] backdrop-blur-xl transition duration-200 hover:border-[#DCC18A]/50 hover:bg-[#0C251E]/80 active:scale-[0.985]"
-                >
-                  <span className="flex items-center gap-3.5">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/8 text-[#DCC18A]">
-                      {item.icon}
-                    </span>
-                    <span>{item.label}</span>
-                  </span>
-                  <ArrowRightIcon size={16} className="text-[#F7F5EF]/50 transition-transform group-hover:translate-x-1 group-hover:text-[#DCC18A]" />
-                </a>
-              ))}
-            </nav>
+              <a href="#connect" className="tapora-btn-on-dark !min-h-[52px] !px-7 !text-base">
+                <StoreIcon size={19} />{experience.connectStore}
+              </a>
+            </div>
+            <ul className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-sm text-[#F7F5EF]/75">
+              {experience.facts.map((fact) => <li key={fact} className="inline-flex items-center gap-1.5">
+                <CheckIcon size={15} className="shrink-0 text-[#34D399]" />{fact}
+              </li>)}
+            </ul>
           </div>
-        </div>
-
-        {/* Scroll Indicator */}
-        <div className="relative z-10 flex justify-center pb-5">
-          <a
-            href="#problem"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-xs font-medium text-[#F7F5EF]/80 backdrop-blur-md transition hover:border-[#34D399]/50 hover:text-white"
-          >
-            <span>{t.landing.scrollHint}</span>
-            <ChevronDownIcon size={15} className="animate-bounce" />
-          </a>
+          <HeroDevice />
         </div>
       </section>
 
@@ -193,7 +132,7 @@ export function LandingPage({
         </div>
       )}
 
-      {/* SECTION 2 — THE PROBLEM */}
+      {/* THE PROBLEM */}
       <section
         id="problem"
         ref={problemReveal.ref}
@@ -243,92 +182,35 @@ export function LandingPage({
         </div>
       </section>
 
-      {/* SECTION 3 — THE SOLUTION */}
-      <section
-        ref={solutionReveal.ref}
-        className={`reveal-section ${solutionReveal.visible ? 'is-visible' : ''} mx-auto max-w-7xl px-4 py-16 sm:px-8 sm:py-24`}
-      >
-        <div className="grid items-center gap-10 lg:grid-cols-2">
-          <div className="space-y-6">
-            <div className="space-y-3">
-              <span className="receipt-tag">{t.landing.solutionBadge}</span>
-              <h2 className="text-3xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-4xl">
-                {t.landing.solutionTitle}
-              </h2>
-              <p className="text-base leading-relaxed text-[var(--text-secondary)]">
-                {t.landing.solutionSub}
-              </p>
-            </div>
+      <HowItWorksSection />
 
-            <div className="space-y-4">
-              {t.landing.solutionSteps.map((step) => (
-                <div key={step.num} className="tapora-surface flex items-start gap-4 rounded-3xl p-5">
-                  <span className="tabular-nums inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#10B981] to-[#065F46] text-sm font-extrabold text-[#F7F5EF]">
-                    {step.num}
-                  </span>
-                  <div className="space-y-1">
-                    <h3 className="text-base font-bold text-[var(--text-primary)]">{step.title}</h3>
-                    <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{step.desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
+      {/* INTERACTIVE PRODUCT DEMONSTRATION */}
+      <section className="mx-auto max-w-7xl px-4 py-12 sm:px-8">
+        <InteractiveProductDemo />
+        <div className="mt-6 flex flex-col gap-5 rounded-[2rem] border border-[var(--border-color)] bg-[var(--bg-surface)] p-6 sm:p-8 lg:flex-row lg:items-center lg:justify-between">
+          <div className="max-w-xl">
+            <h3 className="text-xl font-bold tracking-tight">{experience.liveTitle}</h3>
+            <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">{experience.liveBody}</p>
           </div>
-
-          {/* Realistic Smartphone + NFC Device Composition */}
-          <div className="relative mx-auto flex w-full max-w-md flex-col items-center justify-center rounded-[2.25rem] border border-[var(--border-color)] bg-gradient-to-br from-[#071B16] to-[#065F46]/90 p-8 text-[#F7F5EF] shadow-2xl">
-            <div className="animate-float-slow w-full max-w-[270px] rounded-[2rem] border border-white/20 bg-[#F7F5EF] p-5 text-[#071B16] shadow-2xl">
-              <div className="flex items-center justify-between border-b border-[#071B16]/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <TaporaMark size={22} />
-                  <span className="text-xs font-extrabold tracking-widest">TAPORA</span>
-                </div>
-                <span className="rounded-full bg-[#10B981]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#065F46]">
-                  NFC · QR
-                </span>
-              </div>
-              <div className="mt-4 space-y-2 text-xs">
-                <p className="font-bold text-sm">Chorsu Market</p>
-                <div className="flex justify-between text-[#2F4840]">
-                  <span>Non bread × 2</span>
-                  <span className="tabular-nums font-semibold">{money(1_300_000)}</span>
-                </div>
-                <div className="flex justify-between text-[#2F4840]">
-                  <span>Green tea × 1</span>
-                  <span className="tabular-nums font-semibold">{money(2_500_000)}</span>
-                </div>
-                <div className="flex items-baseline justify-between border-t border-dashed border-[#071B16]/20 pt-2.5">
-                  <span className="text-[11px] font-bold uppercase text-[#5C726A]">{t.customer.total}</span>
-                  <span className="tabular-nums text-lg font-extrabold text-[#065F46]">{money(3_800_000)}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 flex items-center gap-3 rounded-full border border-[#34D399]/30 bg-white/10 px-4 py-2 text-xs font-semibold backdrop-blur-md">
-              <NfcIcon size={16} className="text-[#34D399]" />
-              <span>NFC + QR · 5 min TTL · SHA-256</span>
-            </div>
+          <div className="flex flex-col gap-2.5 sm:flex-row">
+            <a className="tapora-btn-primary shrink-0" href="https://tapora-demo-market.onrender.com/demo-pos">{experience.liveTill}</a>
+            <a className="tapora-btn-secondary shrink-0" href="https://tapora-demo-market.onrender.com/demo-pos/tap/demo-terminal">{experience.livePhone}</a>
           </div>
         </div>
       </section>
 
-      <HowItWorksSection />
-
-      {/* SECTION 4 — INTERACTIVE PRODUCT DEMONSTRATION */}
-      <section className="mx-auto max-w-7xl px-4 py-12 sm:px-8">
-        <InteractiveProductDemo />
-      </section>
-
-      {/* SECTION 5 — FOR CUSTOMERS */}
+      {/* FOR CUSTOMERS */}
       <CustomerAppShowcase />
 
-      {/* SECTION 6 — FOR BUSINESSES */}
+      {/* FOR BUSINESSES */}
       <BusinessShowcase />
 
-      {/* SECTION 7 — TRADITIONAL RECEIPTS VS TAPORA */}
+      {/* TRADITIONAL RECEIPTS VS TAPORA */}
       <ComparisonSection />
 
-      {/* SECTION 8 — FAQ */}
+      <TaporaNfcSections />
+
+      {/* FAQ */}
       <section
         ref={faqReveal.ref}
         className={`reveal-section ${faqReveal.visible ? 'is-visible' : ''} mx-auto max-w-4xl px-4 py-16 sm:px-8 sm:py-24`}
@@ -368,9 +250,7 @@ export function LandingPage({
         </div>
       </section>
 
-      <TaporaNfcSections />
-
-      {/* SECTION 9 — FINAL CTA + CLEAN PROFESSIONAL FOOTER */}
+      {/* FINAL CTA + CLEAN PROFESSIONAL FOOTER */}
       <section
         ref={finalReveal.ref}
         className={`reveal-section ${finalReveal.visible ? 'is-visible' : ''} mx-auto max-w-7xl px-4 pb-16 sm:px-8`}
@@ -394,7 +274,7 @@ export function LandingPage({
                 className="tapora-btn-primary px-7 py-3 text-sm"
               >
                 <WalletIcon size={17} />
-                <span>{t.landing.finalWalletBtn}</span>
+                <span>{experience.openWallet}</span>
                 <ArrowRightIcon size={16} />
               </button>
               <a
@@ -424,6 +304,17 @@ export function LandingPage({
             <LanguageSwitch />
             <ThemeToggle />
           </div>
+        </div>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 px-4 pb-8 text-xs text-[var(--text-muted)] sm:px-8">
+          <nav aria-label="Tapora Workspaces" className="flex flex-wrap items-center gap-x-5">
+            <span className="basis-full font-semibold text-[var(--text-secondary)] sm:basis-auto">{experience.staff}</span>
+            {([
+              ['/cashier/', t.workspaces.cashier], ['/merchant/', t.workspaces.merchant],
+              ['/admin/', t.workspaces.admin], ['/agent/', t.workspaces.agent],
+            ] as const).map(([href, name]) => <a key={href} href={href}
+              className="inline-flex min-h-[44px] items-center font-medium transition hover:text-[var(--emerald)]">{name}</a>)}
+          </nav>
+          <a href="/privacy" className="inline-flex min-h-[44px] items-center font-medium transition hover:text-[var(--emerald)]">{experience.privacy}</a>
         </div>
       </footer>
     </div>

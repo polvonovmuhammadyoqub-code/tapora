@@ -4,7 +4,7 @@ import {
 } from 'react';
 import type { PublicConfig } from './index.js';
 import {
-  LANG_LABELS, LanguageProvider, type Lang, formatDateLocale, formatMoneyLocale, useI18n,
+  LANG_LABELS, LanguageProvider, type Lang, formatDateLocale, formatMoneyLocale, useI18n, workspaceIntro,
 } from './i18n.js';
 import {
   ArrowLeftIcon, CheckCircleIcon, CheckIcon, CopyIcon, EyeIcon, EyeOffIcon, KeyIcon,
@@ -777,16 +777,12 @@ function isVerificationEmailRateLimited(error: AuthError) {
 
 export function SignInCard({
   client,
-  subtitle,
-  hintEmail,
   section = 'Receipts',
   allowRegistration = section === 'Receipts',
   recoveryConfig,
   registrationPath = '/',
 }: {
   client: SupabaseClient;
-  subtitle?: string;
-  hintEmail?: string;
   section?: string;
   allowRegistration?: boolean;
   recoveryConfig: PublicConfig;
@@ -937,7 +933,7 @@ export function SignInCard({
             ? registerSubtitle
             : mode === 'forgot'
               ? t.auth.forgotSubtitle
-              : (subtitle ?? t.auth.loginSubtitle)}
+              : t.auth.loginSubtitle}
         </p>
       </div>
 
@@ -1000,7 +996,7 @@ export function SignInCard({
                 name="email"
                 type="email"
                 autoComplete="username"
-                placeholder={hintEmail ?? 'name@example.com'}
+                placeholder="name@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -1135,10 +1131,7 @@ export function useSupabaseAuth(section: string) {
 type WorkspaceContext = { client: SupabaseClient; config: PublicConfig };
 type AuthWorkspaceProps = {
   section: string;
-  title: string;
-  description: string;
   wide?: boolean;
-  hintEmail?: string;
   allowEmailRegistration?: boolean;
   registrationPath?: string;
   renderSignIn?: (props: WorkspaceContext & { emailCard: ReactNode }) => ReactNode;
@@ -1148,23 +1141,21 @@ type AuthWorkspaceProps = {
 
 function AuthWorkspaceInner({
   section,
-  title,
-  description,
   wide = false,
-  hintEmail,
   allowEmailRegistration,
   registrationPath,
   renderSignIn,
   unauthenticatedRender,
   children,
 }: AuthWorkspaceProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const intro = section in workspaceIntro[lang] ? workspaceIntro[lang][section as keyof typeof workspaceIntro.uz] : undefined;
   const { client, session, config, error, signOut } = useSupabaseAuth(section);
   const isCustomer = section === 'Receipts';
   const context = client && config ? { client, config } : undefined;
   const emailCard = client && config ? (
     <SignInCard
-      client={client} subtitle={description} hintEmail={hintEmail} section={section}
+      client={client} section={section}
       allowRegistration={allowEmailRegistration ?? (isCustomer && !config?.telegram)}
       registrationPath={registrationPath}
       recoveryConfig={config}
@@ -1195,10 +1186,10 @@ function AuthWorkspaceInner({
       {session && context && <div key={session.user.id} className="animate-fade-in">{children(session, context)}</div>}
       {session === null && client && (
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-center py-4 sm:py-10">
-          {!isCustomer && (
+          {intro && (
             <div className="mb-6 text-center">
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
-              <p className="mt-1.5 max-w-lg text-sm text-[var(--text-secondary)]">{description}</p>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{intro.title}</h1>
+              <p className="mt-1.5 max-w-lg text-sm text-[var(--text-secondary)]">{intro.description}</p>
             </div>
           )}
           {signInCard}

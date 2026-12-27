@@ -162,7 +162,7 @@ async function recoveryEmail(email, seen) {
 }
 
 async function openRecoveryWorkspaceLogin(page, workspace) {
-  if (workspace === '/') await button(page, 'Wallet').click();
+  if (workspace === '/') await button(page, 'Open wallet').first().click();
 }
 
 async function requestRecovery(page, workspace, email, seen) {

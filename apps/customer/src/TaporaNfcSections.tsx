@@ -105,7 +105,7 @@ export function TaporaNfcSections({ prices = {} }: { prices?: PriceList }) {
           </div>
         </div>
       </section>
-      <section id="business" aria-labelledby="tapora-onboarding-title" className="mx-auto max-w-7xl px-4 pb-16 sm:px-8 sm:pb-24">
+      <section id="connect" aria-labelledby="tapora-onboarding-title" className="mx-auto max-w-7xl px-4 pb-16 sm:px-8 sm:pb-24">
         <div className="tapora-business-invitation">
           <div className="max-w-2xl space-y-3">
             <h2 id="tapora-onboarding-title" className="text-2xl font-extrabold leading-tight tracking-tight text-[#F7F5EF] sm:text-4xl">

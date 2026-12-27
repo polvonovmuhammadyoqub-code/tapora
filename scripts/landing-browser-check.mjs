@@ -123,7 +123,7 @@ export async function verifyPremiumLanding(browser, origin, outputDirectory = pr
     await page.getByRole('button', { name: 'EN', exact: true }).first().click();
     await page.getByRole('heading', { name: 'How Tapora works', exact: true }).waitFor();
     const pricing = page.locator('#pricing');
-    await page.getByRole('link', { name: 'Pricing', exact: true }).click();
+    await page.getByRole('link', { name: 'Device', exact: true }).click();
     await page.waitForURL('**/#pricing');
     await pricing.scrollIntoViewIfNeeded();
     const product = pricing.locator('figure img');
@@ -161,7 +161,8 @@ export async function verifyPremiumLanding(browser, origin, outputDirectory = pr
     assert.equal(await opener.evaluate((element) => element === document.activeElement), true);
     await page.getByRole('link', { name: 'For business', exact: true }).click();
     await page.waitForURL('**/#business');
-    await page.locator('#business').getByRole('button', { name: 'Connect my store' }).click();
+    await page.getByRole('heading', { name: 'A smarter solution for your business.' }).waitFor();
+    await page.locator('#connect').getByRole('button', { name: 'Connect my store' }).click();
     await dialog.waitFor();
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
@@ -187,7 +188,7 @@ export async function verifyPremiumLanding(browser, origin, outputDirectory = pr
     await jumpToTour(page, .48);
     await expectStage(page, 3);
     await screenshot('08-story-mobile');
-    await page.locator('#business').getByRole('button', { name: 'Подключить магазин' }).click();
+    await page.locator('#connect').getByRole('button', { name: 'Подключить магазин' }).click();
     const mobileDialog = page.getByRole('dialog', { name: 'Связаться с Tapora' });
     await mobileDialog.waitFor();
     assert.equal(await mobileDialog.getByRole('link', { name: 'Позвонить', exact: true }).getAttribute('href'), 'tel:+998921985099');

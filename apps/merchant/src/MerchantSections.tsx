@@ -349,7 +349,7 @@ export function BranchesCashiersSection({
 
 /* 3. INVENTORY & MOVEMENTS */
 export function InventorySection({ merchantId, token }: { merchantId: string; token: string }) {
-  const { t, dateTime } = useI18n();
+  const { t, dateTime, label } = useI18n();
   const [rev, setRev] = useState(0);
   const { data: branches } = useResource<Paged<BranchRow>>(`/business/${merchantId}/branches?page=1&limit=99`, token, rev);
   const { data: products } = useResource<Paged<ProductRow>>(`/business/${merchantId}/products?page=1&limit=99`, token, rev);
@@ -403,7 +403,7 @@ export function InventorySection({ merchantId, token }: { merchantId: string; to
         <input className="tapora-input tabular-nums" type="number" value={delta} onChange={(e) => setDelta(e.target.value)} placeholder="+/-" required />
         <select className="tapora-input" value={reason} onChange={(e) => setReason(e.target.value as InventoryReason)}>
           {(['OPENING', 'RESTOCK', 'SALE', 'RETURN', 'CORRECTION'] as InventoryReason[]).map((r) => (
-            <option key={r} value={r}>{r}</option>
+            <option key={r} value={r}>{label(r)}</option>
           ))}
         </select>
         <button type="submit" disabled={busy || !targetStoreId || !targetProductId} className="tapora-btn-primary text-xs">
@@ -445,7 +445,7 @@ export function InventorySection({ merchantId, token }: { merchantId: string; to
               {movements.items.map((m) => (
                 <li key={m.id} className="flex justify-between py-2.5">
                   <div>
-                    <span className="receipt-tag">{m.reason}</span>
+                    <span className="receipt-tag">{label(m.reason)}</span>
                     <p className="mt-1 text-[var(--text-muted)]">{dateTime(m.createdAt)}</p>
                   </div>
                   <span className={`tabular-nums text-sm font-bold ${m.delta >= 0 ? 'text-[var(--emerald)] dark:text-[var(--mint)]' : 'text-red-600'}`}>
@@ -471,7 +471,7 @@ export function RefundsSection({
   token: string;
   receipts: StaffReceipt[];
 }) {
-  const { t, money, dateTime } = useI18n();
+  const { t, money, dateTime, label } = useI18n();
   const [rev, setRev] = useState(0);
   const { data: refunds, error } = useResource<Paged<RefundRow>>(`/business/${merchantId}/refunds?page=1&limit=50`, token, rev);
   const [receiptId, setReceiptId] = useState('');
@@ -523,7 +523,7 @@ export function RefundsSection({
         <input className="tapora-input tabular-nums" type="number" min={1} step="100" value={amountUzs} onChange={(e) => setAmountUzs(e.target.value)} placeholder={t.merchant.amountUzsPlaceholder} required />
         <select className="tapora-input" value={reason} onChange={(e) => setReason(e.target.value as RefundReason)}>
           {(['RETURN', 'CANCELLED', 'PRICE_CORRECTION', 'OTHER'] as RefundReason[]).map((r) => (
-            <option key={r} value={r}>{r}</option>
+            <option key={r} value={r}>{label(r)}</option>
           ))}
         </select>
         <button type="submit" disabled={busy || !targetReceiptId} className="tapora-btn-primary text-xs">
@@ -543,7 +543,7 @@ export function RefundsSection({
             {refunds.items.map((rf) => (
               <li key={rf.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div>
-                  <span className="receipt-tag">{rf.reason}</span>
+                  <span className="receipt-tag">{label(rf.reason)}</span>
                   <span className="ml-2 font-mono text-xs font-semibold">{rf.externalRef}</span>
                   <p className="mt-1 text-xs text-[var(--text-muted)]">{rf.receiptId.slice(0, 8)} · {dateTime(rf.occurredAt)}</p>
                 </div>
@@ -718,7 +718,7 @@ export function LoyaltyOffersSection({ merchantId, token }: { merchantId: string
 
 /* 6. TELEGRAM REPORTING + ACTIVITY + INTEGRATIONS */
 export function TelegramSection({ merchantId, token }: { merchantId: string; token: string }) {
-  const { t, dateTime } = useI18n();
+  const { t, dateTime, label } = useI18n();
   const [rev, setRev] = useState(0);
   const { data: settings, error: settingsErr } = useResource<TelegramSettings>(`/business/${merchantId}/telegram/settings`, token, rev);
   const { data: deliveries, error: delErr } = useResource<Paged<TelegramDeliveryRow>>(`/business/${merchantId}/telegram/deliveries?page=1&limit=30`, token, rev);
@@ -811,7 +811,7 @@ export function TelegramSection({ merchantId, token }: { merchantId: string; tok
             {deliveries.items.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div>
-                  <span className="receipt-tag">{d.state}</span>
+                  <span className="receipt-tag">{label(d.state)}</span>
                   <span className="ml-2 font-semibold">{d.period.toUpperCase()} · {d.periodStart.slice(0, 10)}</span>
                   <p className="mt-1 text-[var(--text-muted)]">{dateTime(d.createdAt)}</p>
                 </div>

@@ -509,7 +509,7 @@ export function FamilySection({
   userId: string;
   receipts: CustomerReceiptSummary[];
 }) {
-  const { t, money, dateTime } = useI18n();
+  const { t, money, dateTime, label } = useI18n();
   const [rev, setRev] = useState(0);
   const { data: shares, error } = useResource<Paged<FamilyShareRecord>>('/customer/family-shares?page=1&limit=50', accessToken, rev);
 
@@ -674,8 +674,8 @@ export function FamilySection({
             <div key={s.id} className="tapora-surface flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
               <div className="space-y-1 text-xs">
                 <div className="flex items-center gap-2">
-                  <span className="receipt-tag">{s.direction}</span>
-                  <span className="font-bold">{s.state}</span>
+                  <span className="receipt-tag">{label(s.direction)}</span>
+                  <span className="font-bold">{label(s.state)}</span>
                 </div>
                 <p className="font-mono text-[var(--text-muted)]">{t.customer.accountLabel}: {s.accountId}</p>
                 <p className="text-[var(--text-muted)]">{t.customer.expiresLabel}: {dateTime(s.expiresAt)}</p>
@@ -714,7 +714,7 @@ export function LoyaltySection({
   accessToken: string;
   receipts: CustomerReceiptSummary[];
 }) {
-  const { t, moneyBig, dateTime } = useI18n();
+  const { t, moneyBig, dateTime, label } = useI18n();
   const [rev, setRev] = useState(0);
   const { data: loyalty, error } = useResource<CustomerLoyaltyResponse>('/customer/loyalty?page=1&limit=30', accessToken, rev);
   const [selectedReceipt, setSelectedReceipt] = useState('');
@@ -791,7 +791,7 @@ export function LoyaltySection({
                 {loyalty.entries.items.map((entry) => (
                   <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                     <div>
-                      <span className="receipt-tag">{entry.kind}</span>
+                      <span className="receipt-tag">{label(entry.kind)}</span>
                       <p className="mt-1 text-xs text-[var(--text-muted)]">{dateTime(entry.occurredAt)}</p>
                     </div>
                     <div className="tabular-nums text-right">

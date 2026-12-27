@@ -5,6 +5,7 @@ import '@tapora/shared/theme.css';
 import { ClaimView, CustomerDashboard, ReceiptDetailView } from './CustomerApp';
 import { LandingPage } from './LandingPage';
 import { ConnectHandoff, GuestHandoff, WalletHandoff } from './GuestHandoff';
+import { NotFoundPage, PrivacyPage } from './PublicPages';
 import {
   hasTelegramContinuation, TelegramAuthorizePage, TelegramCallbackPage, TelegramReceiptLanding, TelegramSettings, TelegramSignIn,
 } from './TelegramAccess';
@@ -35,17 +36,12 @@ createRoot(document.getElementById('root')!).render(
   path === '/handoff' || tapId ? <AppProviders><ConnectHandoff terminalPublicId={tapId} qrCode={qrCode} /></AppProviders> :
   path === '/telegram/authorize' ? <AppProviders><TelegramAuthorizePage /></AppProviders> :
   recovery ? <PasswordRecoveryPage code={code} /> :
+  path === '/privacy' ? <AppProviders><PrivacyPage /></AppProviders> :
+  path !== '/' && !channel && !detailId && !telegramReceipt && !callback ? <AppProviders><NotFoundPage /></AppProviders> :
   callback ? <AppProviders><TelegramCallbackPage code={code} providerFailed={providerFailed} /></AppProviders> :
   <AuthWorkspace
     section="Receipts"
     wide
-    hintEmail="customer@tapora.test"
-    title={channel ? 'Claim a receipt' : detailId ? 'Receipt details' : 'TAPORA'}
-    description={
-      channel
-        ? 'Sign in with your pilot account to save your checkout receipt.'
-        : 'View non-fiscal digital receipt copies from participating stores.'
-    }
     unauthenticatedRender={
       isLandingEligible ? ({ signInCard }) => <LandingPage signInCard={signInCard} /> : undefined
     }

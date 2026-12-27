@@ -36,7 +36,7 @@ type MerchantTab =
 type Period = 'day' | 'week' | 'month' | 'year';
 
 function MerchantConsole({ token }: { token: string }) {
-  const { t, money, moneyBig, dateTime } = useI18n();
+  const { t, money, moneyBig, dateTime, label } = useI18n();
   const [tab, setTab] = useState<MerchantTab>('overview');
   const [period, setPeriod] = useState<Period>('month');
   const [anchorDate, setAnchorDate] = useState(() => todayTashkentDate());
@@ -142,7 +142,7 @@ function MerchantConsole({ token }: { token: string }) {
               aria-label={t.merchant.selectMerchant}
             >
               {merchants.map((m) => (
-                <option key={m.merchantId} value={m.merchantId}>{m.merchantName} ({m.role})</option>
+                <option key={m.merchantId} value={m.merchantId}>{m.merchantName} ({label(m.role)})</option>
               ))}
             </select>
             <button type="button" onClick={() => setRevision((v) => v + 1)} className="tapora-btn-secondary text-xs">
@@ -262,7 +262,7 @@ function MerchantConsole({ token }: { token: string }) {
                       <h3 className="text-base font-bold">{t.merchant.paymentMethodsTitle}</h3>
                       <DonutChart
                         slices={analytics.paymentMethods.map((m, i) => ({
-                          label: m.paymentMethod,
+                          label: label(m.paymentMethod),
                           value: Math.max(0, Number(BigInt(m.netSalesTiyin))),
                           color: methodColors[i % methodColors.length] ?? '#065F46',
                         }))}
@@ -374,9 +374,6 @@ createRoot(document.getElementById('root')!).render(
     allowEmailRegistration
     registrationPath="/merchant/"
     wide
-    hintEmail="owner@tapora.test"
-    title="Biznes boshqaruv paneli"
-    description="Savdo tahlili, mahsulotlar katalogi, filiallar, ombor, qaytarishlar va Telegram hisobotlari."
   >
     {(session) => <MerchantConsole token={session.access_token} />}
   </AuthWorkspace>,
