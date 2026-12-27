@@ -31,7 +31,8 @@
     "ws": "8.23.1",
     "@prisma/config": {
       "effect": "3.22.6"
-    }
+    },
+    "mysql2": "3.27.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
