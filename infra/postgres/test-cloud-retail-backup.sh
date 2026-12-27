@@ -42,10 +42,10 @@ DISPOSABLE_AUTH_ID=$(docker exec "$auth_name" wget -q -O - --header='Content-Typ
 [[ "$DISPOSABLE_AUTH_ID" =~ ^[0-9a-f-]{36}$ ]]
 docker rm -fv "$auth_name" >/dev/null
 
-# Deploy the four reviewed baseline migrations through native Prisma.
+# Deploy the six reviewed migrations recorded in production through native Prisma.
 mkdir -p "$scratch/prisma/migrations"
 cp server/prisma/schema.prisma "$scratch/prisma/"
-awk 'NR <= 4 {print $2}' "$control/retail-migrations.sha256" | while read -r path; do
+awk '{print $2}' "$control/retail-migrations.sha256" | while read -r path; do
   cp -r "$(dirname -- "$path")" "$scratch/prisma/migrations/"
 done
 cp server/prisma/migrations/migration_lock.toml "$scratch/prisma/migrations/"
@@ -115,6 +115,9 @@ expect_failure() {
   if grep -Eq 'Retail backup verified|[a-f0-9]{40}\|[0-9]{4}-' "$scratch/failure"; then exit 1; fi
 }
 expect_failure 'preparation' bash "$control/cloud-retail-backup.sh" production
+pg -c "UPDATE tapora.\"_prisma_migrations\" SET rolled_back_at = now() WHERE migration_name = '20261206010000_retail_onboarding'"
+expect_failure 'shared source snapshot, history and encryption' bash "$control/cloud-retail-backup.sh" synthetic
+pg -c 'UPDATE tapora."_prisma_migrations" SET rolled_back_at = NULL'
 expect_failure 'approved object storage and source TLS' env TAPORA_B2_PUBLIC=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure 'approved object storage and source TLS' env TAPORA_B2_ELEVATED=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure 'private storage round trip' env TAPORA_B2_WRONG_UPLOAD_HOST=1 bash "$control/cloud-retail-backup.sh" synthetic
@@ -122,4 +125,4 @@ expect_failure 'private storage round trip' env TAPORA_B2_UNLOCKED=1 bash "$cont
 expect_failure 'private storage round trip' env TAPORA_B2_TAMPER=1 bash "$control/cloud-retail-backup.sh" synthetic
 expect_failure 'disposable login on isolated GoTrue' env DISPOSABLE_AUTH_PASSWORD=wrong-synthetic-password bash "$control/cloud-retail-backup.sh" synthetic
 [[ $(<"$GITHUB_STEP_SUMMARY") == 'synthetic fixture only' ]]
-echo 'PASS unapproved production invocation, public bucket, elevated key, insufficient retention, corrupt download and incorrect Auth credentials fail without attestation.'
+echo 'PASS unapproved production invocation, incomplete migration history, public bucket, elevated key, insufficient retention, corrupt download and incorrect Auth credentials fail without attestation.'

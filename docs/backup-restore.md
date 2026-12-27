@@ -116,6 +116,8 @@ Use an approved private operator host, PostgreSQL 17 clients, and an isolated Po
 
 ## Windows retail backup and restore
 
+> This procedure is tied to the pinned release and expects the four migrations that existed before the retail release. Production has had six since 9 December 2026, so the script now stops with `Unexpected pre-retail migration history`. Use the [GitHub Actions backup](#github-actions-retail-backup-and-restore) for current production.
+
 Schedule an approved operator window with the backup and release reviewers. This procedure reads the hosted Tapora database and rehearses recovery in a temporary, network-isolated Docker Desktop Linux database. Run it privately in PowerShell 7.4 or newer with transcription and tracing disabled. Use the installed PostgreSQL 17.12 tools, age, Docker Desktop Linux engine, supabase/gotrue:v2.199.0 and postgres:17.12. Keep the scratch path on a local BitLocker-encrypted volume outside sync folders. Restrict access to both backup and scratch parent directories. The script creates a private ACL for the working scratch directory. Allow enough Docker Desktop RAM for the restored database and PostgreSQL indexes. Docker's temporary data directory uses RAM-backed storage.
 
 Use the approved backup login with read access to every row in both schemas. The default is the project's previously approved postgres pooler login. To use another approved dedicated backup login, pass BackupUser with its project-qualified pooler username. Supply the password through the private prompt. Have the UUID and current credentials of one previously approved, confirmed disposable email account that is present at backup time and has no privileges or enrolled MFA. The test uses only this identity and only the isolated instance. Arrange approval separately if no such identity exists.
@@ -152,7 +154,7 @@ If a stage fails, leave the variable unset and keep any complete encrypted archi
 
 ## GitHub Actions retail backup and restore
 
-Use this option when the approved Windows host cannot run Docker and PostgreSQL. It performs the same pre-retail data checks on a dedicated ephemeral Linux runner. The synthetic workflow must pass first. Production access requires a separate GitHub environment approval. The production workflow shares a concurrency group with the controlled migration workflow, so the snapshot and migration jobs cannot overlap.
+Use this option when the approved Windows host cannot run Docker and PostgreSQL. It expects the six migrations recorded in production since the retail release and performs the same data checks on a dedicated ephemeral Linux runner. The synthetic workflow must pass first. Production access requires a separate GitHub environment approval. The production workflow shares a concurrency group with the controlled migration workflow, so the snapshot and migration jobs cannot overlap.
 
 ### Choose the backup destination
 
@@ -206,12 +208,53 @@ A small pilot can fit within B2's first **10 GB** of storage and included egress
 
 ### Operator sequence
 
-1. After approved merge and passing synthetic CI, run the existing production migration workflow in **status** mode on `main`. Confirm there are four applied baseline migrations and exactly the two pending retail migrations. [Protected migration workflow](https://github.com/polvonovmuhammadyoqub-code/tapora/actions/workflows/prod-migration.yml)
+1. After approved merge and passing synthetic CI, run the existing production migration workflow in **status** mode on `main`. Confirm that all six reviewed migrations are recorded with zero schema drift. The backup shares a concurrency group with the migration and Super Admin workflows, so settle any run of theirs that is still waiting for approval, or the backup stays queued behind it. [Protected migration workflow](https://github.com/polvonovmuhammadyoqub-code/tapora/actions/workflows/prod-migration.yml)
 2. Dispatch **Tapora Production Retail Backup (Controlled)** from `main`. The independent reviewer confirms the exact pinned release, approved backup credentials and identity, bucket retention and key custody before approving production access. The job verifies strict client and upstream PostgreSQL TLS, checks the source migration history, exports one snapshot and imports it for the manifest and dump. It encrypts the dump and manifest, retrieves the exact private B2 file IDs, verifies integrity and restores PostgreSQL 17.12 and GoTrue v2.199.0 in a network-isolated Docker namespace with no published ports. It compares all verification manifest entries and checks the disposable password grant and authenticated `/user` lookup against the UUID. [Protected backup workflow](https://github.com/polvonovmuhammadyoqub-code/tapora/actions/workflows/prod-retail-backup.yml)
 3. Require the successful run and its summary. Save the private release record with reviewer, trusted object prefix and B2 file IDs, archive hash, duration and key custody. Copy only the attestation value into `TAPORA_RETAIL_VERIFIED_BACKUP` in the existing **production** migration environment. The timestamp is the source snapshot time and the freshness limit remains 24 hours. A separate reviewer must still authorize **apply**. This backup workflow cannot apply migrations or change environment variables.
 4. If any stage fails, leave the variable unset. Any completed B2 writes are encrypted and can be evaluated under the approved retention process. Treat absent verification as a release blocker. Unsupported hosted extensions, oversized archives or storage-policy errors need approved recovery handling. See the Supabase recovery procedure above. This implementation uses single-object B2 uploads up to 5 GB and needs enough runner RAM for the ciphertext round trip and isolated restore. It never spills production plaintext to persistent runner storage. Production failure output names the failed stage and suppresses raw native diagnostics.
 
 The CI rehearsal uses real PostgreSQL, GoTrue and age with synthetic data and a local Backblaze Native API contract fixture. A live Backblaze bucket and Supabase rehearsal requires the configured production approval and is separate from CI.
+
+### Restore a cloud backup
+
+Rehearse on a trusted Linux machine with Docker, age and an encrypted disk. The database archive contains account, session and MFA data. Keep it, the age key and command output private.
+
+1. From the successful run's summary, note the B2 prefix, the database and manifest object versions, and the SHA-256, which is the last part of the attestation. Download both exact versions from the private bucket as `database.dump.age` and `source.manifest.age` into a new directory with mode 0700. Use a B2 key with read access to the `tapora/retail/` prefix. The backup key expires after 48 hours, so the custodian may need to issue a new one.
+2. From a checkout of `main`, set `backup_dir` to that directory, `AGE_IDENTITY_FILE` to the private age key file and `expected_sha256` to the recorded SHA-256. Check, decrypt and restore into a new container that has no network:
+
+   ```bash
+   set -euo pipefail
+   umask 077
+   source infra/postgres/cloud-backup-images.env
+   printf '%s  %s\n' "${expected_sha256:?}" "${backup_dir:?}/database.dump.age" | sha256sum --check
+   age -d -i "${AGE_IDENTITY_FILE:?}" -o "$backup_dir/restore.dump" "$backup_dir/database.dump.age"
+   age -d -i "$AGE_IDENTITY_FILE" -o "$backup_dir/source.manifest" "$backup_dir/source.manifest.age"
+
+   export POSTGRES_PASSWORD=$(openssl rand -hex 32)
+   docker run -d --name tapora-restore --network none --log-driver none \
+     --tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,size=6g -e POSTGRES_PASSWORD "$POSTGRES_IMAGE"
+   until docker exec tapora-restore pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+   pg() { docker exec -i tapora-restore psql -XwqAt -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"; }
+   pg < infra/postgres/windows-retail-restore.sql
+   docker exec -i tapora-restore pg_restore -w -U postgres -d postgres --no-owner --no-privileges \
+     --exit-on-error --single-transaction < "$backup_dir/restore.dump"
+   ```
+
+3. Compare the restored database with the manifest taken from production at backup time. No output from `cmp` means that they match.
+
+   ```bash
+   pg < infra/postgres/verify-retail-backup.sql > "$backup_dir/restored.manifest"
+   cmp "$backup_dir/source.manifest" "$backup_dir/restored.manifest"
+   ```
+
+4. Remove the container and the decrypted files when the rehearsal ends:
+
+   ```bash
+   docker rm -fv tapora-restore
+   rm -- "$backup_dir/restore.dump" "$backup_dir/source.manifest" "$backup_dir/restored.manifest"
+   ```
+
+These steps prove that the archive can be recovered. They do not put it back into production. Loading `auth` into a hosted Supabase project has not been rehearsed, because the project already has its own `auth` schema. For a real recovery, follow step 4 of the [restore rehearsal](#restore-rehearsal) and the [Supabase restore procedure](https://supabase.com/docs/guides/self-hosting/restore-from-platform), and agree the target with the project owner first.
 
 ### Synthetic store rehearsal if the release remains blocked
 
