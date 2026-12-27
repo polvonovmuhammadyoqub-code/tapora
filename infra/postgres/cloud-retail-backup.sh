@@ -94,8 +94,9 @@ cd -- "${RELEASE_DIRECTORY:?}"
 sha256sum --check --status "$control/retail-migrations.sha256"
 mapfile -t migration_files < <(find server/prisma/migrations -name migration.sql -type f)
 [[ ${#migration_files[@]} == 6 ]]
-expected=$(awk 'NR <= 4 {split($2,p,"/"); print p[4] "|" $1 "|true"}' "$control/retail-migrations.sha256")
-baseline=20261204000000_telegram_auth_notifications
+# Production has recorded all six reviewed migrations since the 9 December retail release.
+expected=$(awk '{split($2,p,"/"); print p[4] "|" $1 "|true"}' "$control/retail-migrations.sha256")
+readiness=20261206010000_retail_onboarding
 
 source_client() {
   local limit=$1
@@ -109,7 +110,7 @@ source_client() {
 verify_manifest() {
   local file=$1
   [[ $(grep -E '^[0-9]{14}_' "$file") == "$expected" ]]
-  grep -Fxq "readiness|$baseline" "$file"
+  grep -Fxq "readiness|$readiness" "$file"
   local check
   for check in identities_without_auth_user owned_receipts_without_auth_user receipts_with_wrong_line_total receipts_over_refunded; do
     grep -Fxq "$check|0" "$file"
