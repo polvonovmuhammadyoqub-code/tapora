@@ -28,12 +28,16 @@ before(async () => {
     assert.ok(!error && data.session, 'Seed the local accounts first.');
     tokens.set(account, data.session.access_token);
   }
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  assert.ok(address && typeof address !== 'string');
-  apiBase = `http://127.0.0.1:${address.port}/api/v1`;
+  apiBase = await listen(server);
 });
+
+async function listen(target: typeof server) {
+  target.listen(0, '127.0.0.1');
+  await once(target, 'listening');
+  const address = target.address();
+  assert.ok(address && typeof address !== 'string');
+  return `http://127.0.0.1:${address.port}/api/v1`;
+}
 
 after(close);
 
@@ -171,6 +175,64 @@ test('permanent NFC selects the explicit sale across overlapping checkouts and r
   const retry = await api('/receipts/ingest', { account: 'cashier', data: first.data, key: first.key });
   assert.equal(retry.status, 200);
   assert.equal((await retry.json()).receiptId, first.receiptId);
+});
+
+test('a tap without a code connects only to the single open sale on that till and still needs the cashier', async () => {
+  const { merchantId, storeId } = await db.terminal.findUniqueOrThrow({ where: { id: firstTerminal } });
+  const till = await db.terminal.create({ data: { merchantId, storeId, name: `Tap ${randomUUID()}` } });
+  const tap = (terminalPublicId = till.publicId) => api('/handoffs/connect', { data: { terminalPublicId } });
+  const code = async (response: Response) => (await response.json()).error.code as string;
+  // A separate server keeps these taps out of the other tests' connection rate limit.
+  const isolated = localApp(config);
+  const sharedBase = apiBase;
+  apiBase = await listen(isolated.server);
+  try {
+    assert.equal((await api('/handoffs/connect', { data: {} })).status, 422);
+    assert.equal((await tap(randomUUID())).status, 404);
+    assert.equal((await tap(till.id)).status, 404);
+    const early = await tap();
+    assert.equal(early.status, 409);
+    assert.equal(await code(early), 'NO_OPEN_SALE');
+
+    const first = await sale('cashier', till.id);
+    const one = await start(first.receiptId);
+    const tapped = await tap();
+    assert.equal(tapped.status, 201);
+    const pairing = await tapped.json() as CustomerPairing;
+    const cookie = tapped.headers.get('Set-Cookie')!.split(';')[0]!;
+    assert.equal(pairing.id, one.id);
+    assert.equal((await api(`/handoffs/${one.id}/receipt`, { cookie })).status, 404);
+    assert.equal((await api(`/handoffs/${one.id}/complete`, { cookie, data: {} })).status, 409);
+
+    const second = await sale('cashier', till.id);
+    const two = await start(second.receiptId);
+    const ambiguous = await tap();
+    assert.equal(ambiguous.status, 409);
+    assert.equal(await code(ambiguous), 'SALE_CODE_REQUIRED');
+    assert.equal((await connect(two, true)).result.id, two.id);
+
+    assert.equal((await confirm(one.id, pairing.checkCode)).status, 200);
+    assert.equal((await api(`/handoffs/${one.id}/complete`, { cookie, data: {} })).status, 200);
+    const receipt = await api(`/handoffs/${one.id}/receipt`, { cookie });
+    assert.equal((await receipt.json()).id, first.receiptId);
+
+    await db.handoffConnection.createMany({ data: Array.from({ length: 7 }, (_, index) => ({
+      sessionId: two.id, proofDigest: randomUUID().replaceAll('-', '').repeat(2), checkCode: `x${index}`.padEnd(8, 'x'),
+    })) });
+    const crowded = await tap();
+    assert.equal(crowded.status, 409);
+    assert.equal(await code(crowded), 'SALE_CODE_REQUIRED');
+    assert.equal((await connect(two, true)).result.id, two.id);
+
+    await db.handoffSession.update({ where: { id: two.id }, data: { expiresAt: new Date(1) } });
+    assert.equal(await code(await tap()), 'NO_OPEN_SALE');
+    await db.terminal.update({ where: { id: till.id }, data: { active: false } });
+    assert.equal((await tap()).status, 404);
+  } finally {
+    apiBase = sharedBase;
+    await db.terminal.update({ where: { id: till.id }, data: { active: false } });
+    await isolated.close();
+  }
 });
 
 test('rotation, cancellation and database-clock expiry invalidate old pairing and guest access', async () => {

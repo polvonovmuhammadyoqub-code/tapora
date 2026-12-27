@@ -295,10 +295,11 @@ export function createApp(config: Config, db = createDatabase(config.DATABASE_UR
     res.json(await handoffs.staffSession(res.locals.actor as Human, uuid.parse(req.params.id), 'cancel'));
   });
   api.post('/handoffs/connect', requireBrowserOrigin, connectLimit, async (req, res) => {
-    const { code, terminalPublicId } = z.strictObject({
-      code: z.string().regex(pairingCodePattern), terminalPublicId: uuid.optional(),
-    }).parse(req.body);
-    const { proof, ...pairing } = await handoffs.connect(code, terminalPublicId);
+    const input = z.union([
+      z.strictObject({ code: z.string().regex(pairingCodePattern), terminalPublicId: uuid.optional() }),
+      z.strictObject({ terminalPublicId: uuid }),
+    ]).parse(req.body);
+    const { proof, ...pairing } = await handoffs.connect(input);
     res.cookie(cookieName(pairing.id), proof, {
       secure: secureCookie, httpOnly: true, sameSite: 'strict',
       path: `/api/v1/handoffs/${pairing.id}`, maxAge: guestAccessMs + 3 * 60_000,

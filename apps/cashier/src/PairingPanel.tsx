@@ -58,7 +58,7 @@ export function PairingPanel({ pairing, token, nfc }: { pairing: StartedPairing;
     {(error || pollError) && <Notice error>{error || pollError}</Notice>}
     {active && <>
       {nfc && <p className="tapora-subtle rounded-xl p-3 text-sm">
-        {copy.checkoutCode} <strong className="block font-mono tracking-wider">{pairing.code}</strong>
+        {copy.codeIfAsked} <strong className="block font-mono tracking-wider">{pairing.code}</strong>
       </p>}
       {!nfc && <img
         className="mx-auto w-48 rounded-xl bg-white p-2"

@@ -45,10 +45,7 @@ try {
   const errors = [];
   customer.on('pageerror', (error) => errors.push(error.name));
   await customer.goto(channel === 'NFC' ? pairing.nfcUrl : pairing.qrUrl);
-  if (channel === 'NFC') {
-    await customer.getByLabel('Checkout code').fill(pairing.code);
-    await customer.getByRole('button', { name: 'Get receipt', exact: true }).click();
-  }
+  // Both channels connect by themselves: the QR carries the sale code, and the till has one open sale for the tap.
   await customer.waitForURL(`**/handoff/${pairing.id}`);
   assert.equal(new URL(customer.url()).hash, '');
   const display = customer.getByRole('status').locator('strong');
