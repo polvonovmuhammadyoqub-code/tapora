@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { pairingCodePattern, type CustomerPairing, type PairingCompletion, type ReceiptDetail } from '@tapora/shared';
 import { retailCopy, useI18n } from '@tapora/shared/i18n';
 import { AuthWorkspace, NonFiscal, Notice, RequestError, Shell, errorText, request, useSupabaseAuth } from '@tapora/shared/ui';
@@ -9,18 +9,29 @@ export function ConnectHandoff({ terminalPublicId, qrCode }: { terminalPublicId?
   const copy = retailCopy[lang];
   const [code, setCode] = useState(qrCode ?? '');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(Boolean(qrCode && pairingCodePattern.test(qrCode)));
+  const automatic = qrCode ? pairingCodePattern.test(qrCode) : Boolean(terminalPublicId);
+  const [busy, setBusy] = useState(automatic);
+  const [notReady, setNotReady] = useState(false);
   const submitting = useRef(false);
 
-  useEffect(() => {
-    if (!qrCode || !pairingCodePattern.test(qrCode) || submitting.current) return;
+  const connectAutomatically = useCallback(async () => {
+    if (submitting.current) return;
     submitting.current = true;
-    void connect(qrCode).catch((failure: unknown) => {
-      setError(errorText(failure));
+    setBusy(true);
+    setError('');
+    setNotReady(false);
+    try {
+      await connect(qrCode ? { code: qrCode } : { terminalPublicId });
+    } catch (failure) {
+      const reason = failure instanceof RequestError ? failure.code : undefined;
+      if (reason === 'NO_OPEN_SALE') setNotReady(true);
+      else if (reason !== 'SALE_CODE_REQUIRED') setError(errorText(failure));
       submitting.current = false;
       setBusy(false);
-    });
-  }, [qrCode]);
+    }
+  }, [qrCode, terminalPublicId]);
+
+  useEffect(() => { if (automatic) void connectAutomatically(); }, [automatic, connectAutomatically]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -29,7 +40,7 @@ export function ConnectHandoff({ terminalPublicId, qrCode }: { terminalPublicId?
     setBusy(true);
     setError('');
     try {
-      await connect(code, terminalPublicId);
+      await connect({ code, ...(terminalPublicId && { terminalPublicId }) });
     } catch (failure) {
       setError(errorText(failure));
       submitting.current = false;
@@ -40,23 +51,27 @@ export function ConnectHandoff({ terminalPublicId, qrCode }: { terminalPublicId?
   return <Shell section="Receipts"><section className="tapora-surface mx-auto max-w-lg space-y-4 rounded-3xl p-6">
     <NonFiscal />
     <h1 className="text-2xl font-bold">{copy.receipt}</h1>
-    <p>{copy.enterCode}</p>
     {error && <Notice error>{error}</Notice>}
+    {busy ? <p role="status">{t.connecting}</p> : notReady ? <>
+      <p role="status">{copy.noOpenSale}</p>
+      <button type="button" className="tapora-btn-primary" onClick={() => void connectAutomatically()}>{t.retry}</button>
+      <button type="button" className="tapora-btn-secondary" onClick={() => setNotReady(false)}>{copy.haveCode}</button>
+    </> : <><p>{copy.enterCode}</p>
     <form onSubmit={(event) => void submit(event)} className="space-y-4">
       <label className="block space-y-1">
         <span>{copy.checkoutCode}</span>
-        <input className="tapora-input font-mono" value={code} disabled={busy} required
+        <input className="tapora-input font-mono" value={code} required
           autoComplete="off" spellCheck={false} autoCapitalize="characters" maxLength={12} pattern="[A-F0-9]{12}"
           onChange={(event) => setCode(event.target.value.replace(/[^a-f0-9]/gi, '').toUpperCase())} />
       </label>
-      <button disabled={busy} className="tapora-btn-primary">{busy ? t.connecting : copy.connect}</button>
-    </form>
+      <button className="tapora-btn-primary">{copy.connect}</button>
+    </form></>}
   </section></Shell>;
 }
 
-async function connect(code: string, terminalPublicId?: string) {
+async function connect(input: { code?: string; terminalPublicId?: string }) {
   const result = await request<CustomerPairing>('/handoffs/connect', undefined, {
-    method: 'POST', body: JSON.stringify({ code, ...(terminalPublicId && { terminalPublicId }) }),
+    method: 'POST', body: JSON.stringify(input),
   });
   location.replace(`/handoff/${result.id}`);
 }

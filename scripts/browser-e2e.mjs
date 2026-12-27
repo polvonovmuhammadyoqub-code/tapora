@@ -374,6 +374,14 @@ async function receiptWallet(context, cashier) {
 }
 
 async function checkNfc(cashier, customer) {
+  const [terminal] = await customer.request.get(origin + '/api/v1/terminals', {
+    headers: { Authorization: `Bearer ${await cashier.evaluate(() => JSON.parse(localStorage.getItem('tapora-cashier')).access_token)}` },
+  }).then((response) => response.json());
+  await customer.goto(`${origin}/tap/${terminal.publicId}`);
+  await ensureEnglish(customer);
+  await visible(customer.getByText('The cashier has not opened your receipt yet.', { exact: false }));
+  await button(customer, 'I have a checkout code').click();
+  await visible(label(customer, 'Checkout code'));
   let permanentUrl;
   for (let i = 0; i < 2; i++) {
     await button(cashier, 'Record simulated sale').click();
@@ -388,9 +396,7 @@ async function checkNfc(cashier, customer) {
     await customer.goto(url);
     await ensureEnglish(customer);
     assert.equal(await customer.getByText('Non bread', { exact: true }).count(), 0);
-    const code = (await cashier.getByText('Checkout code', { exact: false }).locator('strong').textContent()).trim();
-    await label(customer, 'Checkout code').fill(code);
-    await button(customer, 'Get receipt').click();
+    // The till has one open sale, so the tap connects without a sale code.
     await confirmPhone(cashier, customer);
     await customer.waitForURL('**/receipt/*');
     await visible(customer.getByRole('heading', { name: 'Chorsu Market' }));

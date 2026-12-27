@@ -8,6 +8,8 @@ import { ApiError, digest, randomClaimToken, type Human } from './security.js';
 const pairingMs = 3 * 60_000;
 export const guestAccessMs = 30 * 60_000;
 const connectionLimit = 16;
+// Taps need no sale code, so they may not use up the connections kept for customers who have one.
+const tapConnectionLimit = 8;
 type Session = {
   id: string; expiresAt: Date; completedAt: Date | null; cancelledAt: Date | null;
 };
@@ -154,11 +156,28 @@ export function createHandoffs(
     });
   }
 
-  async function connect(code: string, terminalPublicId?: string) {
+  // A static tag identifies a till, not a sale. Without a code, connect only when the till has one open sale.
+  async function openSale(tx: Prisma.TransactionClient, terminalPublicId: string) {
+    const terminal = await tx.terminal.findUnique({ where: { publicId: terminalPublicId }, select: { id: true } });
+    if (!terminal || !await activeTerminal(tx, terminal.id)) missing();
+    const now = await databaseTime(tx);
+    const open = await tx.handoffSession.findMany({
+      where: {
+        receipt: { terminalId: terminal.id }, cancelledAt: null, completedAt: null, expiresAt: { gt: now },
+      },
+      select: { id: true, receiptId: true, receipt: { select: { terminalId: true } } }, take: 2,
+    });
+    if (!open[0]) throw new ApiError(409, 'NO_OPEN_SALE', 'The cashier has not opened a receipt on this till yet.');
+    if (open.length > 1) throw new ApiError(409, 'SALE_CODE_REQUIRED', 'Ask the cashier for the code for this sale.');
+    return open[0];
+  }
+
+  async function connect(input: { code: string; terminalPublicId?: string } | { code?: undefined; terminalPublicId: string }) {
+    const { code, terminalPublicId } = input;
     const proof = randomClaimToken();
     const data = await db.$transaction(async (tx) => {
-      const target = await tx.handoffSession.findUnique({
-        where: { codeDigest: digest(code) },
+      const target = input.code === undefined ? await openSale(tx, input.terminalPublicId) : await tx.handoffSession.findUnique({
+        where: { codeDigest: digest(input.code) },
         select: { id: true, receiptId: true, receipt: { select: { terminalId: true } } },
       });
       if (!target) missing();
@@ -171,6 +190,9 @@ export function createHandoffs(
         where: { sessionId: session.id }, select: { checkCode: true, approvedAt: true }, take: connectionLimit,
       });
       if (connections.length >= connectionLimit || connections.some((value) => value.approvedAt)) unavailable();
+      if (code === undefined && connections.length >= tapConnectionLimit) {
+        throw new ApiError(409, 'SALE_CODE_REQUIRED', 'Ask the cashier for the code for this sale.');
+      }
       let checkCode: string;
       do { checkCode = String(randomInt(100_000_000)).padStart(8, '0'); }
       while (connections.some((value) => value.checkCode === checkCode));
