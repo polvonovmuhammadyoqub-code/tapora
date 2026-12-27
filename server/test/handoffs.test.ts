@@ -173,6 +173,28 @@ test('permanent NFC selects the explicit sale across overlapping checkouts and r
   assert.equal((await retry.json()).receiptId, first.receiptId);
 });
 
+test('rotation, cancellation and database-clock expiry invalidate old pairing and guest access', async () => {
+  const { receiptId } = await sale();
+  const old = await start(receiptId);
+  const owner = await connect(old);
+  const latest = await start(receiptId);
+  assert.equal((await api(`/handoffs/${old.id}/status`, { cookie: owner.cookie }).then((res) => res.json())).state, 'CANCELLED');
+  assert.equal((await api(`/staff/pairings/${latest.id}/cancel`, { account: 'cashier', data: {} })).status, 200);
+  assert.equal((await api('/handoffs/connect', { data: { code: latest.code } })).status, 410);
+  const expired = await start(receiptId);
+  await db.handoffSession.update({ where: { id: expired.id }, data: { expiresAt: new Date(1) } });
+  assert.equal((await api('/handoffs/connect', { data: { code: expired.code } })).status, 410);
+
+  const current = await start(receiptId);
+  const browser = await connect(current);
+  assert.equal((await confirm(current.id, browser.result.checkCode)).status, 200);
+  const options = { cookie: browser.cookie, data: {} };
+  assert.equal((await api(`/handoffs/${current.id}/complete`, options)).status, 200);
+  await db.handoffConnection.updateMany({ where: { sessionId: current.id }, data: { guestUntil: new Date(1) } });
+  assert.equal((await api(`/handoffs/${current.id}/pdf`, { cookie: browser.cookie })).status, 404);
+  assert.equal((await api(`/handoffs/${current.id}/complete`, { ...options, account: 'customer' })).status, 410);
+});
+
 test('the shop menu follows receipt access and lists only what the shop chose to show', async () => {
   const { merchantId } = await db.terminal.findUniqueOrThrow({ where: { id: firstTerminal } });
   const other = await db.terminal.findUniqueOrThrow({ where: { id: secondTerminal } });
@@ -222,26 +244,4 @@ test('the shop menu follows receipt access and lists only what the shop chose to
     await db.product.deleteMany(mine);
     await db.partnerOffer.deleteMany({ where: { title: { endsWith: tag } } });
   }
-});
-
-test('rotation, cancellation and database-clock expiry invalidate old pairing and guest access', async () => {
-  const { receiptId } = await sale();
-  const old = await start(receiptId);
-  const owner = await connect(old);
-  const latest = await start(receiptId);
-  assert.equal((await api(`/handoffs/${old.id}/status`, { cookie: owner.cookie }).then((res) => res.json())).state, 'CANCELLED');
-  assert.equal((await api(`/staff/pairings/${latest.id}/cancel`, { account: 'cashier', data: {} })).status, 200);
-  assert.equal((await api('/handoffs/connect', { data: { code: latest.code } })).status, 410);
-  const expired = await start(receiptId);
-  await db.handoffSession.update({ where: { id: expired.id }, data: { expiresAt: new Date(1) } });
-  assert.equal((await api('/handoffs/connect', { data: { code: expired.code } })).status, 410);
-
-  const current = await start(receiptId);
-  const browser = await connect(current);
-  assert.equal((await confirm(current.id, browser.result.checkCode)).status, 200);
-  const options = { cookie: browser.cookie, data: {} };
-  assert.equal((await api(`/handoffs/${current.id}/complete`, options)).status, 200);
-  await db.handoffConnection.updateMany({ where: { sessionId: current.id }, data: { guestUntil: new Date(1) } });
-  assert.equal((await api(`/handoffs/${current.id}/pdf`, { cookie: browser.cookie })).status, 404);
-  assert.equal((await api(`/handoffs/${current.id}/complete`, { ...options, account: 'customer' })).status, 410);
 });
